@@ -7,7 +7,7 @@ Legend:
 - **FROM-APP**: read from the Skullcandy app's code by PairFree's static analysis
   (Dart snapshot through Blutter, Java through a decompiler). Not yet seen on the air.
 - **INFERRED**: a reasonable reading that the app's code doesn't settle.
-- **HW-OK / HW-FAIL**: tried on real Rail ANC earbuds (first run 2026-12-12: SDP OK; RACE commands not reached yet because of a railanc bug, fixed).
+- **HW-OK / HW-FAIL**: tried on real Rail ANC earbuds (2026-12-12). Recordings of the working commands are in `spec/vectors/conversations/hw-*.txt`.
 
 ## 1. Chip and transport
 

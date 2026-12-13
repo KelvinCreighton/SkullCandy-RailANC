@@ -1,0 +1,17 @@
+TX [cmd nv_read] 05 5A 06 00 00 0A 02 10 E8 03
+RX [ind voice_control] 05 5D 03 00 01 00 10
+RX [rsp nv_read] 05 5B 0B 00 00 0A 07 00 41 42 31 35 36 32 45
+TX [cmd nv_read] 05 5A 06 00 00 0A 33 F2 E8 03
+RX [rsp nv_read] 05 5B 0A 00 00 0A 06 00 01 00 00 00 34 F2
+TX [cmd nv_read] 05 5A 06 00 00 0A 34 F2 E8 03
+RX [rsp nv_read] 05 5B 26 00 00 0A 22 00 04 00 02 00 00 00 60 F2 01 00 7A F2 02 00 00 00 61 F2 01 00 7A F2 01 00 00 00 62 F2 01 00 00 00 7C F2
+TX [cmd mmi_set] 05 5A 05 00 00 09 00 00 02
+RX [rsp mmi_set] 05 5B 05 00 00 09 00 00 00
+TX [cmd mmi_get] 05 5A 04 00 01 09 00 00
+RX [rsp mmi_get] 05 5B 06 00 01 09 00 00 00 02
+TX [cmd anc] 05 5A 05 00 06 0E 00 0B 01
+RX [rsp anc] 05 5B 03 00 06 0E 00
+TX [cmd buttons_get] 05 5A 03 00 07 00 02
+RX [rsp buttons_get] 05 5B 03 00 07 00 00
+TX [cmd buttons_set] 05 5A 23 00 03 00 02 00 00 60 00 08 00 00 00 05 00 5A 00 0E 00 00 00 06 00 94 00 08 00 00 00 02 00 BE 00 08 00 00 00
+RX [rsp buttons_set] 05 5B 03 00 03 00 00

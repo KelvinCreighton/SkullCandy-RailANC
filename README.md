@@ -1,139 +1,73 @@
-# railanc-linux
+# SkullCandy-RailANC
 
-Control **Skullcandy Rail ANC** earbuds from a Linux terminal: EQ presets, your own
-5-band EQ, noise cancelling on/off, and the touch controls. There's no phone and no
-Skullcandy app involved. It can also put your preferred settings back automatically
-every time the earbuds connect.
+Free, open-source control of **Skullcandy Rail ANC** earbuds (model S2IPW), without the
+official app. You set your EQ and touch controls once, and they're put back
+**automatically every time the earbuds connect**, so they never stay "forgotten".
 
-> **Status: tested on real Rail ANC earbuds** (see "What works" below). The protocol
-> comes from published analysis of the official app's code, confirmed on hardware.
-> The EQ maths matches Airoha's own library and the app's stored filters byte for byte.
-> [docs/PROTOCOL.md](docs/PROTOCOL.md) records every command and its test result.
+It comes in two versions that speak the same protocol:
 
-## How it works (short version)
+| | What it is | Auto-apply on connect | Folder |
+|---|---|---|---|
+| **Linux** | a terminal command (`railanc`) plus a small background service | systemd user service | [`linux/`](linux/README.md) |
+| **Android** | an app with one settings screen, a notification and a Quick Settings tile | Android's companion-device link | [`android/`](android/README.md) |
 
-The Rail ANC is built on an **Airoha AB1562** Bluetooth chip. The Skullcandy app
-controls it with Airoha's **RACE** commands, sent over a Bluetooth Classic serial
-channel (RFCOMM). The earbuds advertise that channel alongside their normal audio
-profiles. This tool:
+No account, no internet, no tracking. The Android app doesn't even have the internet permission.
 
-1. finds the paired earbuds and asks them (SDP) which channel is RACE,
-2. opens that channel and sends the same commands the app sends.
+## What works (tested on real earbuds, 2026-12-12)
 
-Presets are just "select group N". A custom EQ is more involved: the app turns your
-5 slider gains into digital filter coefficients with Airoha's maths library and
-stores them in the earbuds' memory. `railanc/peq.py` is a port of that library.
+| Feature | Linux | Android |
+|---|---|---|
+| Battery (both earbuds; the case when it reports) | works | in progress |
+| EQ presets: Music, Bass, Podcast | works | in progress |
+| Custom 5-band EQ (60 Hz to 12 kHz, -12 to +12 dB) | works; survives the case | in progress |
+| Touch controls (single, double, triple tap and hold, per earbud) | works | in progress |
+| Noise cancelling on / off | works | in progress |
+| Stay-Aware | **not working**: the earbuds refuse the commands tried so far | same |
+| Noise cancelling strength | read only | read only |
+| Apply your settings on every connect | works | in progress |
 
-It needs only Python 3.11+ and BlueZ, which Fedora already has. There's nothing to `pip install`.
+## How it works, in one paragraph
 
-## Setup (Fedora)
+The Rail ANC runs on an **Airoha AB1562** chip. The Skullcandy app controls it with
+Airoha's **RACE** commands over a Bluetooth Classic serial channel (RFCOMM). This project
+sends the same commands. Presets are a one-line "select group N". A custom EQ is more
+involved: the app turns your 5 slider positions into digital filter coefficients with
+Airoha's maths library, then stores them in both earbuds. We ported that library, and its
+output matches the real one byte for byte. Every command and its test result is in
+[docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-1. Pair the earbuds in **System Settings → Bluetooth** as usual and connect them.
-2. Get this folder onto the laptop (git clone or copy it), then in a terminal:
-
-   ```sh
-   cd railanc-linux
-   ./install.sh          # adds the 'railanc' command for your user, no sudo
-   railanc setup         # finds the earbuds and their control channel
-   railanc status        # reads battery / noise mode / EQ / buttons (read-only)
-   ```
-
-   If `railanc` isn't found yet, use `./railanc.py` instead (or log out and in again).
-
-## Everyday use
-
-```sh
-railanc status                        # what the earbuds are set to now
-railanc eq music | bass | podcast     # pick a preset
-railanc eq custom 4 2 0 1 3           # your own EQ: 60, 250, 1k, 4k, 12k Hz in dB (-12..12)
-railanc eq custom 4 2 0 1 3 --dry-run # show what would be written, send nothing
-railanc noise anc                     # noise cancelling
-railanc noise off
-railanc buttons left single=volume_down double=play_pause hold=track_back
-                                      # set touch gestures (one earbud at a time)
+## How the repository is organised
 
 ```
-
-## Your own settings, restored with one command
-
-1. Set the earbuds the way you like them, either with the commands above or in the phone app.
-2. Run `railanc snapshot`. It reads the settings back from the earbuds and saves them
-   to `~/.config/railanc/profile.toml` (see `profile.example.toml`).
-3. Whenever the earbuds forget, run `railanc apply`.
-
-To have it happen by itself whenever the earbuds connect:
-
-```sh
-./tools/install-autostart.sh        # one time; turn off again with --uninstall
+docs/      how it works: PROTOCOL.md (the source of truth), ARCHITECTURE.md, CONTRIBUTING.md, CAPTURE.md
+spec/      shared by both versions; data only, no code
+  profiles/  settings files (TOML), read by both versions
+  vectors/   expected bytes and whole recorded conversations; both test suites must reproduce them
+linux/     the Python version (terminal + systemd service)
+android/   the Kotlin version (app); android/core is plain Kotlin and mirrors linux/railanc
 ```
 
-This copies `profiles/my-settings.toml` to `~/.config/railanc/profile.toml` and installs a
-systemd **user** service (`railanc-watch`). The service starts at login, listens for
-BlueZ's "connected" signal, waits 5 seconds, then applies the profile, retrying up to 3
-times. If the earbuds already hold your EQ, nothing is rewritten (or the stored curve is
-just re-selected). The buttons are always rewritten, because the earbuds can't report them.
-Watch it work with `journalctl --user -u railanc-watch -f`.
-
-## What works on real earbuds (tested 2026-12-12)
-
-| Feature | Status |
-|---|---|
-| Status read (chip, battery, noise mode, EQ) | works |
-| EQ presets (music, bass, podcast) | works (voice prompt confirms) |
-| Custom 5-band EQ | works; survives the case; coefficients identical to the app's |
-| Touch controls | works (written whole; the earbuds can't report them back) |
-| Noise cancelling on / off | works |
-| Stay-Aware | **not working**: the earbuds refuse the commands tried so far |
-| Noise strength | read only; writing is disabled until its format is confirmed |
+Both versions are separate implementations of the same protocol, held together by
+`spec/vectors/`: if one changes what it sends and the other doesn't, the other's tests fail.
+GitHub runs both test suites on every push. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+shows which file does what in each language, and
+[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) says how to change a command safely.
 
 ## Safety
 
-- `status`, `services`, `snapshot` and `decode` only read.
-- Presets, noise mode, strength and buttons are the same small commands the app sends.
-- A custom EQ writes to the earbuds' settings memory, like the app does. Before every
-  custom EQ write the tool saves a backup to `~/.local/state/railanc/backups/`, and
-  `railanc restore <file>` puts it back. Picking a preset (here or in the app) also
-  switches away from the custom EQ.
-- Nothing here touches firmware, pairing or factory reset.
-- Every session is logged to `~/.local/state/railanc/logs/` (each frame sent and received).
-  Add `-v` to see them live.
-
-## If something doesn't work
-
-- `railanc services` lists every Bluetooth service the earbuds advertise. If none is
-  marked as the RACE control channel, share that list.
-- `railanc -v status` prints the raw conversation.
-- To compare against the official app, record what the phone sends
-  ([docs/CAPTURE.md](docs/CAPTURE.md)) and run `railanc decode btsnoop_hci.log`.
-
-## Project layout
-
-```
-railanc/
-  cli.py        commands
-  device.py     what the app does with the Rail ANC (presets, custom EQ, noise, buttons)
-  peq.py        Airoha's EQ coefficient maths (port)
-  race.py       RACE frame format and command ids
-  transport.py  Bluetooth: find device, SDP service discovery, RFCOMM session
-  btsnoop.py    reads Android Bluetooth captures
-tools/          hardware-test.sh: guided first test on real earbuds
-profiles/       my-settings.toml: your preferred settings
-tests/          unit tests, simulated earbuds, Airoha library test vectors
-docs/           protocol notes and capture guide
-contrib/        systemd user service for auto-apply
-```
-
-Run the tests with `python3 -m unittest discover -s tests` (about a minute;
-`RAILANC_FAST_TESTS=1` for a quick run).
+These are the same commands the official app sends. Nothing touches firmware, pairing or
+factory reset. Before a custom EQ is written, the EQ memory of both earbuds is backed up.
+Every conversation with the earbuds is logged (on Android: **Share log**), so problems can be
+diagnosed.
 
 ## Credits and licence
 
 The protocol knowledge and the EQ maths come from
 [PairFree](https://github.com/Omega-Destroyer/PairFree) by Omega-Destroyer and
-contributors. They did the static analysis of the Skullcandy app and Airoha's SDK.
-Parts of this project are Python ports of PairFree's Kotlin code, so this project is
-licensed under the **GNU GPL v3** like PairFree (see `LICENSE`). Also see
-[skullcandy-bragi-re](https://github.com/MosheWelcher/skullcandy-bragi-re) for the
-Crusher ANC 2.
+contributors, who did the static analysis of the Skullcandy app and Airoha's SDK. Parts of
+this project are ports of PairFree's code, so it is licensed under the **GNU GPL v3** like
+PairFree (see [LICENSE](LICENSE)). Also see
+[skullcandy-bragi-re](https://github.com/MosheWelcher/skullcandy-bragi-re).
 
-Not affiliated with Skullcandy or Airoha.
+Not affiliated with Skullcandy or Airoha. "Skullcandy" and "Rail" are their owners' trademarks,
+used here only to say which earbuds this works with.

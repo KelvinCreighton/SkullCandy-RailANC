@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     tomllib = None
 
-from . import __version__, btsnoop, race
+from . import __version__, btsnoop, profile, race
 from .device import (BUTTON_ACTIONS, BUTTON_GESTURES, BUTTON_SIDES, EQ_BANDS_HZ, EQ_PRESETS, CustomEq, RailAnc,
                      RailError, button_names)
 from .transport import BtError, RaceSession, find_rail, is_connected, paired_devices, pick_race_channel, sdp_services
@@ -355,48 +355,15 @@ def cmd_apply(args) -> int:
     prof = read_toml(Path(args.profile))
     if not prof:
         raise SystemExit(f"No profile at {args.profile}. Set the earbuds up in the phone app, connect them "
-                         "to the laptop, and run 'railanc snapshot' (or copy profile.example.toml).")
+                         "to the laptop, and run 'railanc snapshot' (or copy spec/profiles/example.toml).")
+    problems = profile.check(prof)
+    if problems:
+        raise SystemExit("The profile has problems:\n  " + "\n  ".join(problems))
     sess, _ = open_session(args)
     with sess:
-        rail = make_rail(sess)
-        eq = prof.get("eq", {})
-        if eq.get("mode") == "custom":
-            curve = CustomEq([float(g) for g in eq["gains"]], float(eq.get("master", 0.0)))
-            current = rail.read_eq()
-            if current.get("mode") == "custom" and _same(current.get("gains"), curve.gains):
-                print("Equalizer: custom curve already in place")
-            elif rail.select_stored_custom(curve.gains):
-                print("Equalizer: custom curve re-selected (it was still stored)")
-            else:
-                backup = rail.backup_eq(STATE_DIR / "backups")
-                print(f"Equalizer: writing custom curve (backup: {backup.name})")
-                rail.write_custom_eq(curve)
-        elif eq.get("mode") in EQ_PRESETS:
-            print(f"Equalizer: {eq['mode']}")
-            rail.select_preset(eq["mode"])
-        noise = prof.get("noise", {})
-        if noise.get("mode"):
-            print(f"Noise mode: {noise['mode']}" + (f", strength {noise['level']}%" if "level" in noise else ""))
-            rail.set_noise(noise["mode"])
-            time.sleep(0.5)
-            if "level" in noise and noise["mode"] in ("anc", "aware"):
-                print("  (strength not sent: not verified on real earbuds yet)")
-        per_side: dict = {}
-        for key, action in prof.get("buttons", {}).items():
-            side, gesture = key.split("_", 1)
-            per_side.setdefault(side, {})[gesture] = action
-        for side, changes in per_side.items():
-            try:
-                full = rail.set_buttons(side, changes)
-                print(f"Buttons {side}: " + ", ".join(f"{g}={a}" for g, a in full.items()))
-            except RailError as e:
-                print(f"Buttons {side}: failed: {e}")
+        profile.apply(make_rail(sess), prof, STATE_DIR / "backups")
     print("Done.")
     return 0
-
-
-def _same(a, b) -> bool:
-    return bool(a) and len(a) == len(b) and all(abs(x - y) < 0.05 for x, y in zip(a, b))
 
 
 def _connect_events(address: str, interval: float):

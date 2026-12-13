@@ -1,0 +1,18 @@
+# Changelog
+
+Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both versions),
+**[linux]** or **[android]**. Versions are tagged separately: `linux-vX.Y.Z`, `android-vX.Y.Z`.
+
+## Unreleased
+
+- [repo] Reorganised into `docs/`, `spec/` (shared profiles and test vectors), `linux/` and `android/`.
+- [protocol] Shared test vectors: 7 conversations recorded from the real earbuds, 5 simulated ones
+  (a full profile apply, a re-apply, a preset, a re-select, a status read), and single frames.
+- [linux] The profile apply moved from `cli.py` into `railanc/profile.py`, so it mirrors the Android app;
+  profiles are now checked before anything is sent.
+- [android] First version of the app (in progress).
+
+## linux-v0.1.0 (2026-12-12)
+
+- [linux] First release: status, EQ presets, custom EQ, buttons, noise on/off, snapshot/apply, and the
+  `railanc-watch` auto-apply service. Tested on real earbuds.

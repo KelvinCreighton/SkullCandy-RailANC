@@ -1,0 +1,11 @@
+# A second example profile, used by the shared tests (sim-apply-preset.txt):
+# a preset instead of a custom curve, noise cancelling off, one button changed.
+
+[eq]
+mode = "bass"
+
+[noise]
+mode = "off"
+
+[buttons]
+right_double = "track_forward"

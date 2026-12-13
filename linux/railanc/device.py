@@ -567,11 +567,7 @@ class RailAnc:
         s = BUTTON_SIDES[side]
         now = button_names(self.buttons(s))
         full = {g: changes.get(g) or now.get(g) or BUTTON_DEFAULTS[g] for g in BUTTON_GESTURES}
-        payload = bytearray([s])
-        for g, typ in BUTTON_GESTURES.items():
-            ev = BUTTON_ACTIONS[full[g]]
-            payload += bytes((typ, 0, ev & 0xFF, ev >> 8, 0x0E if typ == 0x05 else 0x08, 0, 0, 0))
-        self._ok(self.s.request(race.Packet(race.BUTTONS_SET, bytes(payload))), f"setting the {side} buttons")
+        self._ok(self.s.request(buttons_frame(side, full)), f"setting the {side} buttons")
         return full
 
     def set_button(self, side: str, gesture: str, action: str) -> dict[str, str]:
@@ -593,6 +589,16 @@ def level_to_db(level: float, mode: str) -> float:
 def db_to_level(db: float, mode: str) -> float:
     lo, hi = (10 ** (x / 10.0) for x in _range(mode))
     return min(max((10 ** (db / 10.0) - lo) / (hi - lo), 0.0), 1.0) * 100.0
+
+
+def buttons_frame(side: str, full: dict[str, str]) -> race.Packet:
+    """The key-map write for one earbud: side, then single, double, triple, hold, 8 bytes each:
+    <gesture> 00 <action u16 LE> <state: 0E for the double press, else 08> 00 00 00 (the app's bytes)."""
+    payload = bytearray([BUTTON_SIDES[side]])
+    for g, typ in BUTTON_GESTURES.items():
+        ev = BUTTON_ACTIONS[full[g]]
+        payload += bytes((typ, 0, ev & 0xFF, ev >> 8, 0x0E if typ == 0x05 else 0x08, 0, 0, 0))
+    return race.Packet(race.BUTTONS_SET, bytes(payload))
 
 
 def button_names(entries: list[tuple[int, int, int]]) -> dict:

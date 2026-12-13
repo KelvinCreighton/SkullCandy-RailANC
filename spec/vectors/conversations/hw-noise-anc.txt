@@ -1,0 +1,4 @@
+TX [cmd anc] 05 5A 07 00 06 0E 00 0A 03 00 01
+RX [ind voice_control] 05 5D 03 00 01 00 10
+RX [ind 0x0008] 05 5D 03 00 08 00 01
+RX [rsp anc] 05 5B 08 00 06 0E 00 0A 03 00 01 00

@@ -10,13 +10,14 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SPEC = ROOT.parent / "spec"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from railanc import btsnoop, device, peq, race  # noqa: E402
 from fake_earbuds import F260, FakeSession  # noqa: E402
 
-VECTORS = json.loads((ROOT / "tests" / "data" / "airoha_peq_vectors.json").read_text())
+VECTORS = json.loads((SPEC / "vectors" / "peq.json").read_text())
 FAST = os.environ.get("RAILANC_FAST_TESTS") == "1"
 
 
@@ -345,25 +346,23 @@ class OpenOnce(unittest.TestCase):
         self.assertEqual(3, transport.pick_race_channel(svcs[:2]))
 
 
-class Replay(unittest.TestCase):
-    """The real Rail ANC's answers from the first hardware run (2026-12-12), replayed through the real
-    RaceSession. railanc must send the same frames in the same order and read the same values."""
+class SharedConversations(unittest.TestCase):
+    """spec/vectors/conversations: real and simulated conversations, replayed through the real RaceSession.
+    railanc must send the same frames in the same order and read the same values (the Android tests do the same)."""
 
     def replay(self, name):
         from railanc.transport import RaceSession
 
-        lines = (ROOT / "tests" / "data" / name).read_text().splitlines()
-        script = []  # (tx hex, [rx packets])
-        for line in lines:
+        script = []  # (tx packet, [rx packets])
+        for line in (SPEC / "vectors" / "conversations" / name).read_text().splitlines():
+            if not line.strip() or line.startswith("#"):
+                continue
             kind, rest = line.split(" ", 1)
-            hexpart = rest.split("] ", 1)[1]
-            pkt = race.Packet.parse_hex(hexpart)
+            pkt = race.Packet.parse_hex(rest.split("] ", 1)[1])
             if kind == "TX":
                 script.append((pkt, []))
-            elif script:
+            else:
                 script[-1][1].append(pkt)
-            # an RX before any TX (none in these files) would be ignored
-
         test = self
 
         class ReplaySession(RaceSession):
@@ -373,8 +372,9 @@ class Replay(unittest.TestCase):
                 self.i = 0
 
             def send(self, p):
+                test.assertLess(self.i, len(script), f"{name}: sent more frames than the conversation has")
                 want, answers = script[self.i]
-                test.assertEqual(race.hexs(want.bytes()), race.hexs(p.bytes()), f"frame {self.i}")
+                test.assertEqual(race.hexs(want.bytes()), race.hexs(p.bytes()), f"{name}: frame {self.i}")
                 self.i += 1
                 self.pending.extend(answers)
 
@@ -386,24 +386,74 @@ class Replay(unittest.TestCase):
 
         return ReplaySession(), script
 
-    def test_status_against_real_earbuds(self):
-        sess, script = self.replay("hw_status_20261212.txt")
-        st = device.RailAnc(sess).status()
-        self.assertEqual(len(script), sess.i)
-        self.assertEqual("AB1562E", st.chip)
-        self.assertEqual({"connected_bud": 0x5F, "other_bud": 0x5F}, st.battery)  # case answered FF: not reporting
-        self.assertEqual(("anc", 3), (st.anc_mode, st.anc_raw))
-        self.assertEqual(-3.0, st.level_db)
-        self.assertEqual("custom", st.eq["mode"])
-        self.assertEqual([0.0] * 5, st.eq["gains"])  # the flat custom curve the phone app had stored
-        self.assertEqual((4, 4), (st.eq["group"], st.eq["groups"]))
+    def check(self, name, got, want):
+        for k, v in want.items():
+            self.assertIn(k, got, f"{name}: {k}")
+            if isinstance(v, list):
+                self.assertEqual(len(v), len(got[k]), f"{name}: {k}")
+                for x, y in zip(v, got[k]):
+                    self.assertAlmostEqual(x, y, 2, f"{name}: {k}")
+            else:
+                self.assertEqual(v, got[k], f"{name}: {k}")
 
-    def test_preset_against_real_earbuds(self):
-        sess, script = self.replay("hw_eq_bass_20261212.txt")
-        rail = device.RailAnc(sess)
-        rail.select_preset("bass")
-        self.assertEqual("bass", rail.read_eq()["mode"])
-        self.assertEqual(len(script), sess.i)
+    def test_every_conversation(self):
+        from railanc import profile
+        from railanc.cli import read_toml
+
+        index = json.loads((SPEC / "vectors" / "conversations" / "index.json").read_text())
+        for c in index["conversations"]:
+            sess, script = self.replay(c["file"])
+            rail = device.RailAnc(sess)
+            with tempfile.TemporaryDirectory() as tmp:
+                for st in c["steps"]:
+                    want = st.get("expect", {})
+                    do = st["do"]
+                    if do == "status":
+                        s = rail.status()
+                        got = {"chip": s.chip, "battery": s.battery, "anc_mode": s.anc_mode, "anc_raw": s.anc_raw,
+                               "level_db": s.level_db, "eq_mode": s.eq.get("mode"), "eq_gains": s.eq.get("gains"),
+                               "eq_group": s.eq.get("group"), "eq_groups": s.eq.get("groups")}
+                    elif do == "read_eq":
+                        e = rail.read_eq()
+                        got = {"eq_mode": e.get("mode"), "eq_gains": e.get("gains")}
+                    elif do == "preset":
+                        rail.select_preset(st["name"])
+                        got = {}
+                    elif do == "buttons":
+                        got = {"written": rail.set_buttons(st["side"], st["set"])}
+                    elif do == "noise":
+                        try:
+                            rail.set_noise(st["mode"])
+                            got = {"ok": True}
+                        except device.RailError:
+                            got = {"ok": False}
+                    elif do == "apply":
+                        prof = read_toml(SPEC / "profiles" / st["profile"])
+                        got = {"ok": profile.apply(rail, prof, Path(tmp), say=lambda s: None)}
+                    else:
+                        self.fail(f"unknown step {do}")
+                    self.check(c["file"], got, want)
+            self.assertEqual(len(script), sess.i, f"{c['file']}: frames left unsent")
+
+    def test_vectors_are_up_to_date(self):
+        import subprocess
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "make_vectors.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+
+
+class Profiles(unittest.TestCase):
+    def test_shared_profiles_are_valid(self):
+        from railanc import profile
+        from railanc.cli import read_toml
+        for f in sorted((SPEC / "profiles").glob("*.toml")):
+            self.assertEqual([], profile.check(read_toml(f)), f.name)
+
+    def test_problems_are_explained(self):
+        from railanc import profile
+        p = profile.check({"eq": {"mode": "custom", "gains": [0, 0, 0]}, "noise": {"mode": "loud"},
+                           "buttons": {"left_wiggle": "play_pause", "right_single": "dance"}})
+        self.assertEqual(4, len(p))
 
 
 class SecondHardwareRun(unittest.TestCase):

@@ -1,14 +1,32 @@
+# Python
 __pycache__/
 *.pyc
 .venv/
 build/
 dist/
 *.egg-info/
+
 # raw phone captures can contain other devices' addresses and data
-captures/*.log
-captures/*.zip
-captures/*.cfa
+linux/captures/*.log
+linux/captures/*.zip
+linux/captures/*.cfa
+linux/captures/*.tar.gz
+# hardware test reports (personal; shared by hand when needed)
 test-report-*
-captures/*.tar.gz
 test2-report-*
 test3-report-*
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/*/build/
+android/.kotlin/
+android/local.properties
+android/captures/
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+.idea/
+*.iml

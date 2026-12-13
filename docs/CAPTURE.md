@@ -16,12 +16,12 @@ Use this to check railanc against the real app, or to investigate a feature rail
 7. Put it in `captures/` (git-ignored) and run:
 
    ```sh
-   ./railanc.py decode captures/btsnoop_hci.log
+   linux/railanc.py decode linux/captures/btsnoop_hci.log
    ```
 
    This lists every RACE frame with a timestamp and a direction (phone → buds / buds → phone).
 
-8. For a custom EQ, compare with `./railanc.py eq custom 4 2 0 1 3 --dry-run`. The
+8. For a custom EQ, compare with `linux/railanc.py eq custom 4 2 0 1 3 --dry-run`. The
    `0E03` live frame and the NV writes should match.
 
 Turn the snoop log off again afterwards. It records all your Bluetooth traffic.

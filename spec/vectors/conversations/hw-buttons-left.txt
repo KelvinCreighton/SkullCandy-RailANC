@@ -1,0 +1,5 @@
+TX [cmd buttons_get] 05 5A 03 00 07 00 01
+RX [ind voice_control] 05 5D 03 00 01 00 10
+RX [rsp buttons_get] 05 5B 03 00 07 00 00
+TX [cmd buttons_set] 05 5A 23 00 03 00 01 00 00 0B 00 08 00 00 00 05 00 60 00 0E 00 00 00 06 00 94 00 08 00 00 00 02 00 5B 00 08 00 00 00
+RX [rsp buttons_set] 05 5B 03 00 03 00 00

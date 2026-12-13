@@ -21,11 +21,11 @@ RAILANC="$HOME/.local/bin/railanc"
 # your preferred settings
 mkdir -p "$HOME/.config/railanc"
 PROFILE="$HOME/.config/railanc/profile.toml"
-if [ -f "$PROFILE" ] && ! cmp -s profiles/my-settings.toml "$PROFILE"; then
+if [ -f "$PROFILE" ] && ! cmp -s ../spec/profiles/my-settings.toml "$PROFILE"; then
     cp "$PROFILE" "$PROFILE.bak"
     echo "Kept a copy of your previous profile in $PROFILE.bak"
 fi
-cp profiles/my-settings.toml "$PROFILE"
+cp ../spec/profiles/my-settings.toml "$PROFILE"
 echo "Settings to apply ($PROFILE):"
 grep -v '^#' "$PROFILE" | sed '/^$/d; s/^/    /'
 
