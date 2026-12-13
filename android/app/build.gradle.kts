@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.kelvincreighton.railanc"
         minSdk = 33 // Android 13: the companion-device and notification APIs auto-apply needs
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     signingConfigs {

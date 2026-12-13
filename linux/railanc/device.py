@@ -353,14 +353,18 @@ class RailAnc:
         return out
 
     def buttons(self, side: int) -> list[tuple[int, int, int]]:
-        """The key map of one earbud. On the Rail ANC the response is status-only; the entries are
-        expected in a follow-up indication (as with the battery)."""
-        rsp, ind = self.s.request_indication(race.Packet.of(race.BUTTONS_GET, side), timeout=0.7)
-        for p in (ind, rsp):
-            if p is not None:
-                e = self._button_entries(p.payload)
-                if e:
-                    return e
+        """The key map of one earbud. Before anything wrote it, the Rail ANC answers with status only
+        (2026-12-12); once written, the response itself carries the four entries (phone log, 2026-12-13).
+        A follow-up indication is waited for only when the response has none."""
+        q = race.Packet.of(race.BUTTONS_GET, side)
+        rsp = self.s.request(q)
+        if rsp is not None:
+            e = self._button_entries(rsp.payload)
+            if e or rsp.status not in (0, -1):
+                return e
+            ind = self.s.wait_for(lambda p: p.type == race.TYPE_INDICATION and p.id == q.id, 0.7)
+            if ind is not None:
+                return self._button_entries(ind.payload)
         return []
 
     def status(self, with_buttons: bool = True) -> Status:

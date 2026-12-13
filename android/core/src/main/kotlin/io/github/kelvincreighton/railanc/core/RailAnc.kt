@@ -337,16 +337,18 @@ class RailAnc(val s: Session) {
         return out
     }
 
-    /** One earbud's key map; the Rail ANC answers with status only, so this is usually empty. */
+    /**
+     * One earbud's key map. Before anything wrote it, the Rail ANC answers with status only (2026-12-12); once
+     * written, the response itself carries the four entries (phone log, 2026-12-13). A follow-up indication is
+     * waited for only when the response has none.
+     */
     fun buttons(side: Int): List<Triple<Int, Int, Int>> {
-        val (rsp, ind) = s.requestIndication(Packet.of(Race.BUTTONS_GET, side), timeoutMs = 700)
-        for (p in listOf(ind, rsp)) {
-            if (p != null) {
-                val e = buttonEntries(p.payload)
-                if (e.isNotEmpty()) return e
-            }
-        }
-        return emptyList()
+        val q = Packet.of(Race.BUTTONS_GET, side)
+        val rsp = s.request(q) ?: return emptyList()
+        val e = buttonEntries(rsp.payload)
+        if (e.isNotEmpty() || (rsp.status != 0 && rsp.status != -1)) return e
+        val ind = s.waitFor(700) { it.type == Race.TYPE_INDICATION && it.id == q.id } ?: return emptyList()
+        return buttonEntries(ind.payload)
     }
 
     fun status(withButtons: Boolean = true): Status {

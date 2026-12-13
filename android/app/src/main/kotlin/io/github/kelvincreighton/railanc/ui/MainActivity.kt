@@ -65,8 +65,7 @@ class MainActivity : ComponentActivity() {
 
                     val linkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
                         if (r.resultCode == Activity.RESULT_OK) {
-                            app.store.setAutoApply(true)
-                            app.logs.note("linked to the earbuds as their companion app; auto-apply on")
+                            app.store.setAutoApply(true) // the onLinked callback writes the note
                         } else {
                             toast("Auto-apply needs that permission; it stays off.")
                         }

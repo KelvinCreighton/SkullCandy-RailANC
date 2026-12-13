@@ -10,6 +10,9 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
   (a full profile apply, a re-apply, a preset, a re-select, a status read), and single frames.
 - [linux] The profile apply moved from `cli.py` into `railanc/profile.py`, so it mirrors the Android app;
   profiles are now checked before anything is sent.
+- [android] 0.1.1: first test on the phone passed (Apply now: EQ already in place, both key maps written, status).
+  Reading a key map no longer waits 0.7 s for a follow-up when the answer already holds the map (both versions);
+  the companion link is noted once. The phone recording is a new shared test (hw-phone-apply).
 - [android] First version of the app (0.1.0): status, EQ presets and custom EQ, touch controls, noise on/off,
   auto-apply on connect (companion device + a short foreground service), Quick Settings tile, profile
   import/export, Share log, and an on-phone EQ maths self-check. Android 13+. Not yet tested on the earbuds.

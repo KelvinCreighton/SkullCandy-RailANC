@@ -130,7 +130,12 @@ class FakeSession:
             if self.partner is None:
                 return race.Packet(p.id, b"", race.TYPE_RESPONSE)
             return race.Packet(p.id, bytes((5, 0x01)), race.TYPE_RESPONSE)
+        self.agent.followup = None
         return self.agent.handle(p)
+
+    def wait_for(self, match, timeout=3.0):
+        ind, self.agent.followup = self.agent.followup, None
+        return ind if ind is not None and match(ind) else None
 
     def request_indication(self, p, timeout=1.5):
         self.agent.followup = None

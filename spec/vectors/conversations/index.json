@@ -3,7 +3,7 @@
     "Whole conversations with the earbuds. Each file lists the frames sent (TX) and received (RX), one per line, in order.",
     "Both implementations replay every entry: they run the steps below against a fake connection that answers with the RX lines,",
     "must send exactly the TX lines in the same order, and must arrive at the expected values.",
-    "hw-* files were recorded from the real Rail ANC (2026-12-12) and are never regenerated.",
+    "hw-* files were recorded from the real Rail ANC (2026-12-12 on Linux, hw-phone-* 2026-12-13 on Android) and are never regenerated.",
     "sim-* files are written by linux/tools/make_vectors.py from the simulation in linux/tests/fake_earbuds.py, which starts",
     "from what the real earbuds held (start: real). 'continues' names the entry whose end state this one starts from.",
     "Step vocabulary: status, read_eq, preset, buttons, noise, apply. See docs/ARCHITECTURE.md."
@@ -56,6 +56,11 @@
       "file": "hw-noise-aware-refused.txt",
       "source": "real earbuds",
       "steps": [{"do": "noise", "mode": "aware", "expect": {"ok": false}}]
+    },
+    {
+      "file": "hw-phone-apply.txt",
+      "source": "real earbuds, from the Android app on a Pixel 8a (2026-12-13); here the key-map read answers with the entries in the response",
+      "steps": [{"do": "apply", "profile": "my-settings.toml", "expect": {"ok": true}}]
     },
     {
       "file": "sim-apply-first.txt",
