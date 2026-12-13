@@ -15,16 +15,20 @@ No account, no internet, no tracking. The Android app doesn't even have the inte
 
 ## What works (tested on real earbuds, 2026-12-12)
 
+The Android app sends byte-for-byte the same commands as the Linux version (checked by the shared
+tests), but it hasn't been tried on the real earbuds yet.
+
 | Feature | Linux | Android |
 |---|---|---|
-| Battery (both earbuds; the case when it reports) | works | in progress |
-| EQ presets: Music, Bass, Podcast | works | in progress |
-| Custom 5-band EQ (60 Hz to 12 kHz, -12 to +12 dB) | works; survives the case | in progress |
-| Touch controls (single, double, triple tap and hold, per earbud) | works | in progress |
-| Noise cancelling on / off | works | in progress |
+| Battery (both earbuds; the case when it reports) | works | built, first phone test pending |
+| EQ presets: Music, Bass, Podcast | works | built, first phone test pending |
+| Custom 5-band EQ (60 Hz to 12 kHz, -12 to +12 dB) | works; survives the case | built, first phone test pending |
+| Touch controls (single, double, triple tap and hold, per earbud) | works | built, first phone test pending |
+| Noise cancelling on / off | works | built, first phone test pending |
 | Stay-Aware | **not working**: the earbuds refuse the commands tried so far | same |
-| Noise cancelling strength | read only | read only |
-| Apply your settings on every connect | works | in progress |
+| Noise cancelling strength | read only | not shown |
+| Apply your settings on every connect | works (systemd service) | built (companion device), first phone test pending |
+| One-tap apply | `railanc apply` | Quick Settings tile |
 
 ## How it works, in one paragraph
 

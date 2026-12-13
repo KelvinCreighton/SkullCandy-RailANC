@@ -8,7 +8,7 @@ versions must send the same bytes.** The shared data in `spec/` enforces it.
 ```sh
 cd linux && python3 -m unittest discover -s tests        # about a minute; RAILANC_FAST_TESTS=1 for a quick run
 cd android && ./gradlew :core:test                        # the shared protocol tests, no phone needed
-cd android && ./gradlew :app:testDebugUnitTest            # app logic
+cd android && ./gradlew :app:lintRelease :app:assembleRelease   # Android's checks, and the APK
 ```
 
 GitHub runs all of these on every push (`.github/workflows/tests.yml`).

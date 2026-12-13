@@ -1,10 +1,94 @@
 # RailANC for Android
 
-The phone version: an app that sets the Rail ANC's EQ and touch controls, and puts them back
-automatically every time the earbuds connect. **In progress.**
+An app that sets your **Skullcandy Rail ANC** earbuds' EQ and touch controls, and puts them back
+**automatically every time the earbuds connect**. It replaces the Skullcandy app for everyday use:
+no account, no internet (it doesn't even have the internet permission), and it is idle except for a
+few seconds after the earbuds connect.
 
-- `core/`: the protocol in plain Kotlin (no Android parts). It mirrors `linux/railanc/` layer by layer
-  and passes the same shared tests in `../spec/`. Run them with `./gradlew :core:test`.
-- `app/`: the Android app (next step).
+Android 13 or newer. Made for and tested on a Pixel 8a with GrapheneOS.
+
+## What's on the screen
+
+1. **Earbuds**: connected or not, the battery of each earbud (and of the case, when it reports), and
+   the result of the last apply, with **Retry** if it failed. **Busy** means another app (almost always
+   the Skullcandy app) is holding the earbuds' control channel.
+2. **Apply my settings**: the **Whenever the earbuds connect** switch, and **Apply now**.
+3. **Sound (EQ)**: Music, Bass, Podcast or Custom, with five sliders (60 Hz to 12 kHz, -12 to +12 dB)
+   and **Flat**.
+4. **Touch controls**: single, double and triple tap and press-and-hold, for each earbud.
+5. **Noise**: noise cancelling on/off, a quick switch that isn't part of your settings. Stay-Aware isn't
+   supported yet: the earbuds refuse the commands tried so far.
+6. **Import / Export** your settings as a file (the same `.toml` format as the Linux version),
+   **Share log** (for bug reports) and **About**.
+
+Changes are saved straight away and sent straight away when the earbuds are connected.
+
+There's also a **Quick Settings tile**, "Earbud settings": one tap applies your settings. Add it by
+pulling down Quick Settings, tapping the pencil (edit), and dragging it in.
+
+## Installing
+
+Build it, or take the APK from wherever it was built (`app/build/outputs/apk/release/app-release.apk`).
+Then either:
+
+- **USB or wireless debugging** (as with HeliBoard): `./install.sh` builds and installs on the phone
+  `adb` sees, or `adb install -r app-release.apk`.
+- **Copy the APK to the phone** and open it in Files. GrapheneOS asks once whether Files may install apps.
+
+## First run
+
+1. Open RailANC and allow **Nearby devices** (to talk to the paired earbuds) and **Notifications**
+   (for the short "Applying…" message and failure alerts).
+2. Under **Choose your starting settings**, pick a built-in profile (or Factory defaults), then adjust
+   anything you like.
+3. Tap **Apply now** and check the result.
+4. Turn on **Whenever the earbuds connect**. Android asks once: *"Allow RailANC to manage Rail ANC?"*
+   Tap **Allow**. This "companion device" link is what Android requires before an app may do
+   anything when a device connects while the app is closed.
+
+## When does it run? (battery)
+
+- **Nothing runs in the background.** RailANC isn't in memory while you use your phone.
+- When the earbuds connect, Android wakes RailANC. It waits 5 seconds for the audio link to settle,
+  opens the earbuds' control channel, sends your settings (about 2 seconds; if the earbuds already
+  hold your EQ, only the touch controls are resent), closes the channel and exits. You'll see
+  "Applying your earbud settings…" for those few seconds.
+- With Bluetooth off, or the earbuds not connecting, it never runs.
+- Leave RailANC's battery setting on **Optimized** (the default). **Restricted** stops Android from
+  starting it when the earbuds connect.
+
+## Living with the Skullcandy app
+
+Only one app at a time can use the earbuds' control channel. If the Skullcandy app is open (or running
+in the background) when the earbuds connect, RailANC gets **Busy**: it retries 3 times, 5 seconds
+apart, then shows a "Couldn't apply" notification you can tap to retry. If that happens often, open
+**Settings → Apps → Skullcandy** and set **Battery** to *Restricted*, or turn off its *Nearby devices*
+permission. That keeps it asleep until you need it again (then allow it again).
+
+## If something goes wrong
+
+Tap **Share log** and send the file. It holds the frames exchanged with the earbuds, in the same
+format as the Linux version's logs (no Bluetooth addresses), and your current settings. About shows
+an *EQ maths self-check*: this phone must compute the custom-EQ filters exactly like the Linux
+version, and it says so.
+
+## How it's built
+
+- `core/` is the protocol in plain Kotlin, with no Android parts. It mirrors `linux/railanc/` layer
+  by layer and passes the same shared tests in `../spec/` (`./gradlew :core:test`).
+- `app/` is the Android part: `BtLink.kt` (the Bluetooth serial channel), `Earbuds.kt` (one
+  conversation at a time, shared by everything), `ConnectReceiver.kt` + `ApplyService.kt`
+  (auto-apply), `ApplyTileService.kt` (the tile), `CompanionLink.kt`, and `ui/` (the screen).
 
 See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
+
+```sh
+./gradlew :core:test            # shared protocol tests
+./gradlew :app:assembleRelease  # the APK
+./gradlew :app:lintRelease      # Android's checks
+```
+
+**Signing.** Release builds are signed with a key kept **outside** the repository:
+`../../keystore/keystore.properties` next to the checkout, or the file named by
+`RAILANC_KEYSTORE_PROPS`. Keep that key safe. Android only installs an update over an existing
+install if it's signed with the same key. Without it, the build uses this computer's debug key.

@@ -17,8 +17,8 @@ jobs:
         working-directory: linux
         run: python -m unittest discover -s tests -v
 
-  android-core:
-    name: Android protocol core (Kotlin) + shared vectors
+  android:
+    name: Android (Kotlin core + shared vectors, app lint and build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,3 +30,6 @@ jobs:
       - name: Core tests
         working-directory: android
         run: ./gradlew :core:test
+      - name: App lint and build (signed with a throwaway debug key here)
+        working-directory: android
+        run: ./gradlew :app:lintRelease :app:assembleRelease
