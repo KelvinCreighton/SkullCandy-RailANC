@@ -1,0 +1,20 @@
+# railanc profile: copy to ~/.config/railanc/profile.toml and edit,
+# or let 'railanc snapshot' write it from the earbuds' current settings.
+
+[eq]
+# one of: music, bass, podcast, custom
+mode = "custom"
+# custom only: gains in dB (-12..12) for 60 Hz, 250 Hz, 1 kHz, 4 kHz, 12 kHz
+gains = [4, 2, 0, 1, 3]
+master = 0.0
+
+[noise]
+# one of: anc, aware, off
+mode = "anc"
+# strength 0-100, like the app's slider (anc and aware only)
+level = 100
+
+[buttons]
+# <left|right>_<single|double|triple|hold> = play_pause, stay_aware, track_forward, track_back,
+# volume_up, volume_down, spotify, take_photo, voice_assistant, none
+# right_double = "track_forward"

@@ -1,0 +1,436 @@
+"""Tests: run with  python3 -m unittest discover -s tests  (from the project folder)."""
+
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from railanc import btsnoop, device, peq, race  # noqa: E402
+from fake_earbuds import F260, FakeSession  # noqa: E402
+
+VECTORS = json.loads((ROOT / "tests" / "data" / "airoha_peq_vectors.json").read_text())
+FAST = os.environ.get("RAILANC_FAST_TESTS") == "1"
+
+
+def f32(x):
+    return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
+class PeqLibrary(unittest.TestCase):
+    """The coefficient port against the real Airoha library's output."""
+
+    def test_peq_variant_matches_library(self):
+        cases = VECTORS["cases"][:5] if FAST else VECTORS["cases"]
+        for c in cases:
+            bands = [peq.Band(*b) for b in c["bands"]]
+            r = peq.coefficients(c["fs"], bands, c["master"])
+            self.assertEqual(c["code"], r.code)
+            self.assertEqual(c["shorts"], r.shorts)
+            self.assertEqual(c["peak100"], int(peq.peak_db(bands, c["master"]) * 100))
+
+    def test_serialize_variant_matches_library(self):
+        # Skullcandy ships libnative-peq-serialize: Q as the width, strict comparator.
+        hz = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+        for c in VECTORS["serialize"][: 1 if FAST else None]:
+            for fs in c["rates"]:
+                bands = [peq.Band(float(h), float(g), f32(q)) for h, g, q in zip(hz, c["gains"], c["q"])]
+                r = peq.coefficients(float(fs), bands, c["master"], peq.Library.SERIALIZE)
+                le = b"".join(struct.pack("<h", s) for s in r.shorts[1:]).hex()
+                self.assertIn(le, c["hex"], f"{c['gains']} at {fs}")
+
+
+class Frames(unittest.TestCase):
+    """Byte strings PairFree read from the Skullcandy app (docs/skullcandy/PROTOCOL.md)."""
+
+    def hexof(self, p):
+        return race.hexs(p.bytes())
+
+    def test_framing(self):
+        self.assertEqual("05 5A 03 00 07 00 01", self.hexof(race.Packet.of(race.BUTTONS_GET, 1)))
+        self.assertEqual("05 5A 06 00 00 0A 02 10 E8 03", self.hexof(race.nv_read(race.NV_CHIP_NAME)))
+        p = race.Packet.parse_hex("05 5B 05 00 00 0A 01 00 01")
+        self.assertEqual((race.NV_READ, b"\x01"), (p.id, p.data))
+
+    def test_anc_frames(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        rail.set_noise("anc")   # HW-OK 2026-12-12
+        rail.set_noise("off")   # HW-OK 2026-12-12
+        rail.aware_filter, rail.aware_type = 9, 0  # as learned from the earbuds (example values)
+        rail.set_noise("aware")
+        sent = [self.hexof(p) for p in sess.sent]
+        self.assertEqual(["05 5A 07 00 06 0E 00 0A 03 00 01", "05 5A 05 00 06 0E 00 0B 01", "05 5A 07 00 06 0E 00 0A 09 00 01"], sent)
+
+    def test_gain_frame(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        rail.set_level(100, "anc")  # 0 dB
+        self.assertEqual("05 5A 0C 00 06 0E 00 0E 00 00 00 00 00 00 00 00", self.hexof(sess.sent[-1]))
+        rail.set_level(0, "anc")  # -20 dB = -2000 = F8 30
+        self.assertEqual("05 5A 0C 00 06 0E 00 0E F8 30 F8 30 F8 30 F8 30", self.hexof(sess.sent[-1]))
+
+    def test_level_round_trip(self):
+        for mode in ("anc", "aware"):
+            for lvl in (0, 10, 50, 77, 100):
+                self.assertAlmostEqual(lvl, device.db_to_level(device.level_to_db(lvl, mode), mode), places=6)
+
+    def test_parser_resyncs(self):
+        ps = race.Parser()
+        good = race.Packet(race.BATTERY, b"\x00\x00\x50", race.TYPE_RESPONSE).bytes()
+        out = ps.feed(b"\xff\x00" + good[:3])
+        self.assertEqual([], out)
+        out = ps.feed(good[3:] + good)
+        self.assertEqual(2, len(out))
+
+
+class Conversations(unittest.TestCase):
+    def test_status(self):
+        sess = FakeSession()
+        st = device.RailAnc(sess).status()
+        self.assertEqual("AB1562", st.family)
+        self.assertEqual("music", st.eq["mode"])
+        self.assertEqual({"connected_bud": 80, "other_bud": 80, "case": 55}, st.battery)
+        self.assertEqual("off", st.anc_mode)
+        self.assertEqual({"single": "play_pause", "double": "track_forward", "triple": "stay_aware", "hold": "spotify"},
+                         device.button_names(st.buttons["left"]))
+
+    def test_preset(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        rail.select_preset("podcast")
+        self.assertEqual(3, sess.agent.group)
+        self.assertEqual("podcast", rail.read_eq()["mode"])
+        rail.select_preset("bass")
+        self.assertEqual("bass", rail.read_eq()["mode"])
+        # a preset touches no NV key
+        self.assertFalse(any(p.id == race.NV_WRITE for p in sess.sent))
+
+    def test_custom_eq_write_and_read_back(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        gains = [4.0, 2.0, 0.0, -1.5, 3.0]
+        rail.write_custom_eq(device.CustomEq(gains))
+        coef_key = F260 + race.PEQ_CUSTOM_OFFSET
+        for bud in (sess.agent, sess.partner):
+            subset = bud.nv[0xF234]
+            self.assertEqual(4, race.u16(subset, 0))
+            self.assertIn(race.le16(coef_key), subset)
+            self.assertIn(race.PEQ_UI_DATA, bud.nv)
+            self.assertIn(coef_key, bud.nv)
+        self.assertEqual(4, sess.agent.group)
+        eq = rail.read_eq()
+        self.assertEqual("custom", eq["mode"])
+        self.assertEqual(gains, eq["gains"])
+        # every NV write went to the other earbud first, then this one
+        writes = [p for p in sess.sent if p.id in (race.NV_WRITE, race.RELAY)]
+        self.assertEqual(race.RELAY, writes[0].id)
+
+    def test_second_custom_write_reuses_the_slot(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        rail.write_custom_eq(device.CustomEq([1, 1, 1, 1, 1]))
+        rail.write_custom_eq(device.CustomEq([-3, 0, 2, 0, 5]))
+        self.assertEqual(4, race.u16(sess.agent.nv[0xF234], 0))
+        self.assertEqual([-3, 0, 2, 0, 5], rail.read_eq()["gains"])
+
+    def test_custom_needs_both_buds(self):
+        sess = FakeSession(partner=False)
+        rail = device.RailAnc(sess)
+        with self.assertRaises(device.RailError):
+            rail.write_custom_eq(device.CustomEq([0, 0, 0, 0, 0]))
+        self.assertFalse(any(p.id == race.NV_WRITE for p in sess.sent))
+
+    def test_backup_and_restore(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        before = dict(sess.agent.nv), dict(sess.partner.nv)
+        with tempfile.TemporaryDirectory() as tmp:
+            f = rail.backup_eq(Path(tmp))
+            rail.write_custom_eq(device.CustomEq([5, 0, 0, 0, 5]))
+            self.assertNotEqual(before[0], sess.agent.nv)
+            rail.restore_eq(json.loads(f.read_text()))
+        for bud, nv in ((sess.agent, before[0]), (sess.partner, before[1])):
+            for k, v in nv.items():
+                self.assertEqual(v, bud.nv.get(k), f"key {k:04X}")
+        self.assertEqual(1, sess.agent.group)
+
+    def test_button_change(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        rail.set_button("right", "double", "volume_up")
+        names = device.button_names(rail.buttons(2))
+        self.assertEqual("volume_up", names["double"])
+        self.assertEqual("play_pause", names["single"])
+        # the double press carries state 0E, the others 08 (the app's own bytes)
+        w = [p for p in sess.sent if p.id == race.BUTTONS_SET][0]
+        self.assertEqual(0x0E, w.payload[1 + 8 + 4])
+        self.assertEqual(0x08, w.payload[1 + 4])
+
+
+class CustomEqPayload(unittest.TestCase):
+    def test_ui_data_layout(self):
+        c = device.CustomEq([3, 0, -2, 1.5, 4])
+        ui = c.ui_data()
+        self.assertEqual(5 + 10 * 18, len(ui))
+        at = 5
+        self.assertEqual((1, 2), (ui[at], ui[at + 1]))
+        self.assertEqual(6000, struct.unpack("<i", ui[at + 2:at + 6])[0])     # 60 Hz
+        self.assertEqual(300, struct.unpack("<i", ui[at + 6:at + 10])[0])     # +3 dB
+        self.assertEqual(91, struct.unpack("<i", ui[at + 14:at + 18])[0])     # Q 0.91
+        self.assertEqual(0, ui[5 + 5 * 18])                                   # band 6 disabled
+        ext = c.ui_ext()
+        self.assertEqual(101, struct.unpack("<i", ext[:4])[0])
+
+    def test_realtime_blocks(self):
+        rt = device.CustomEq([0, 0, 0, 0, 0]).realtime()
+        self.assertEqual(2, race.u16(rt, 0))       # 44.1 and 48 kHz
+        self.assertEqual(1, race.u16(rt, 4))       # first block: rate id 1
+        self.assertEqual(53, race.u16(rt, 6))      # 3 + 10*5 shorts
+
+    def test_gain_range(self):
+        with self.assertRaises(device.RailError):
+            device.CustomEq([13, 0, 0, 0, 0])
+        with self.assertRaises(device.RailError):
+            device.CustomEq([0, 0, 0])
+
+
+class Btsnoop(unittest.TestCase):
+    def test_extracts_rfcomm_race_frames(self):
+        frame = race.Packet.of(race.MMI_GET, 0, 0).bytes()
+        rf = bytes((0x4B, 0xEF, (len(frame) << 1) | 1)) + frame + b"\x9a"   # RFCOMM UIH on DLCI 18
+        l2 = struct.pack("<HH", len(rf), 0x0041) + rf
+        acl = struct.pack("<HH", 0x0003 | (2 << 12), len(l2)) + l2
+        rec = b"\x02" + acl
+        hdr = b"btsnoop\x00" + struct.pack(">II", 1, 1002)
+        data = hdr + struct.pack(">IIIIq", len(rec), len(rec), 0, 0, 1000) + rec
+        with tempfile.NamedTemporaryFile(suffix=".log", delete=False) as f:
+            f.write(data)
+        try:
+            out = btsnoop.extract(f.name)
+        finally:
+            os.unlink(f.name)
+        self.assertEqual(1, len(out))
+        self.assertTrue(out[0].sent)
+        self.assertEqual(race.MMI_GET, out[0].packet.id)
+        self.assertIn("channel 9", out[0].channel)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RealSessionLogic(unittest.TestCase):
+    """RaceSession's send/receive/relay logic over a local socket pair standing in for RFCOMM."""
+
+    def test_request_and_relay_over_a_socket(self):
+        import socket
+        import threading
+        from railanc.transport import RaceSession
+
+        a, b = socket.socketpair()
+        sess = RaceSession("00:00:00:00:00:00", 1)
+        a.setblocking(False)
+        sess.sock = a
+
+        def earbud():
+            buf = race.Parser()
+            n = 0
+            while n < 2:
+                for p in buf.feed(b.recv(4096)):
+                    n += 1
+                    if p.id == race.MMI_GET:
+                        # an unrelated indication first, then the answer split in two pieces
+                        b.send(race.Packet(0x0D00, b"\x05\x01", race.TYPE_INDICATION).bytes())
+                        ans = race.Packet(race.MMI_GET, bytes((0, 0, 0, 2)), race.TYPE_RESPONSE).bytes()
+                        b.send(ans[:3]); b.send(ans[3:])
+                    elif p.id == race.RELAY:
+                        inner = race.Packet(race.BATTERY, b"\x00\x01\x47", race.TYPE_RESPONSE)
+                        b.send(race.Packet(race.RELAY, b"\x00", race.TYPE_RESPONSE).bytes())
+                        b.send(race.Packet(race.RELAY, b"\x05\x01" + inner.bytes(), race.TYPE_INDICATION).bytes())
+
+        t = threading.Thread(target=earbud)
+        t.start()
+        r = sess.request(race.mmi_get(0), timeout=2)
+        self.assertEqual(2, r.data[0])
+        q = sess.request_relayed(b"\x05\x01", race.Packet.of(race.BATTERY, 0), timeout=2)
+        self.assertEqual((race.BATTERY, 0x47), (q.id, q.data[1]))
+        t.join(2)
+        a.close(); b.close()
+
+
+class Sdp(unittest.TestCase):
+    def test_parses_a_record_with_rfcomm_channel(self):
+        import uuid
+        from railanc import transport
+
+        def de_uuid128(u):
+            return b"\x1c" + u.bytes
+
+        def seq(body):
+            return bytes((0x35, len(body))) + body
+
+        race_uuid = uuid.UUID("ffeeddcc-bbaa-9988-7766-554433221100")
+        classes = seq(de_uuid128(race_uuid))
+        pdl = seq(seq(b"\x19\x01\x00") + seq(b"\x19\x00\x03" + b"\x08\x0c"))   # L2CAP, RFCOMM ch 12
+        name = b"\x25\x04RACE"
+        rec = seq(b"\x09\x00\x01" + classes + b"\x09\x00\x04" + pdl + b"\x09\x01\x00" + name)
+        records, _ = transport._de_parse(seq(rec))
+        self.assertEqual(1, len(records))
+        attrs = {records[0][i]: records[0][i + 1] for i in range(0, len(records[0]), 2)}
+        self.assertEqual([race_uuid], attrs[1])
+        self.assertEqual("RACE", attrs[0x100])
+        self.assertEqual(12, attrs[4][1][1])
+
+
+class StoredCustom(unittest.TestCase):
+    def test_reselects_without_writing(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        rail.write_custom_eq(device.CustomEq([4, 2, 0, 1, 3]))
+        rail.select_preset("music")
+        n_writes = sum(p.id == race.NV_WRITE for p in sess.sent)
+        self.assertTrue(rail.select_stored_custom([4, 2, 0, 1, 3]))
+        self.assertEqual(n_writes, sum(p.id == race.NV_WRITE for p in sess.sent))
+        self.assertEqual("custom", rail.read_eq()["mode"])
+        self.assertFalse(rail.select_stored_custom([0, 0, 0, 0, 0]))
+
+
+class OpenOnce(unittest.TestCase):
+    """Regression (first hardware run, 2026-12-12): open_session opened RFCOMM, then 'with' opened it
+    a second time, and the earbuds answered EBUSY."""
+
+    def test_cli_path_opens_the_channel_once(self):
+        import socket
+        import types
+        from railanc import cli, transport
+
+        opens = []
+
+        def fake_open(self):
+            if opens:
+                raise transport.BtError("could not open RFCOMM channel: [Errno 16] Device or resource busy")
+            a, b = socket.socketpair()
+            a.setblocking(False)
+            self.sock, self._peer = a, b
+            opens.append(1)
+
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(transport.RaceSession, "open", fake_open), \
+                unittest.mock.patch.object(cli, "STATE_DIR", Path(tmp)), \
+                unittest.mock.patch.object(cli, "resolve_target", lambda args: ("AA:BB:CC:DD:EE:FF", 18)):
+            args = types.SimpleNamespace(cmd="status", verbose=False, channel=None)
+            sess, _ = cli.open_session(args)
+            with sess:
+                self.assertIsNotNone(sess.sock)
+            sess._peer.close()
+            sess.close()
+        self.assertEqual(1, len(opens))
+
+    def test_prefers_the_skullcandy_channel(self):
+        import uuid
+        from railanc import transport
+        # the services the real Rail ANC advertised on the first hardware run
+        svcs = [transport.Service("Headset-HS", [0x1108], 1),
+                transport.Service("SerialPort", [uuid.UUID("00000000-0000-0000-0099-aabbccddeeff")], 3),
+                transport.Service("Skullcandy", [uuid.UUID("ffeeddcc-bbaa-9988-7766-554433221100")], 18),
+                transport.Service("Skullcandy_Audio", [uuid.UUID("351178d6-76dd-4ec3-b939-43f9a11e3617")], 19)]
+        self.assertEqual(18, transport.pick_race_channel(svcs))
+        self.assertEqual(3, transport.pick_race_channel(svcs[:2]))
+
+
+class Replay(unittest.TestCase):
+    """The real Rail ANC's answers from the first hardware run (2026-12-12), replayed through the real
+    RaceSession. railanc must send the same frames in the same order and read the same values."""
+
+    def replay(self, name):
+        from railanc.transport import RaceSession
+
+        lines = (ROOT / "tests" / "data" / name).read_text().splitlines()
+        script = []  # (tx hex, [rx packets])
+        for line in lines:
+            kind, rest = line.split(" ", 1)
+            hexpart = rest.split("] ", 1)[1]
+            pkt = race.Packet.parse_hex(hexpart)
+            if kind == "TX":
+                script.append((pkt, []))
+            elif script:
+                script[-1][1].append(pkt)
+            # an RX before any TX (none in these files) would be ignored
+
+        test = self
+
+        class ReplaySession(RaceSession):
+            def __init__(self):
+                super().__init__("88:08:94:00:00:00", 18)
+                self.sock = object()
+                self.i = 0
+
+            def send(self, p):
+                want, answers = script[self.i]
+                test.assertEqual(race.hexs(want.bytes()), race.hexs(p.bytes()), f"frame {self.i}")
+                self.i += 1
+                self.pending.extend(answers)
+
+            def _pump(self, timeout):
+                pass
+
+            def close(self):
+                self.sock = None
+
+        return ReplaySession(), script
+
+    def test_status_against_real_earbuds(self):
+        sess, script = self.replay("hw_status_20261212.txt")
+        st = device.RailAnc(sess).status()
+        self.assertEqual(len(script), sess.i)
+        self.assertEqual("AB1562E", st.chip)
+        self.assertEqual({"connected_bud": 0x5F, "other_bud": 0x5F}, st.battery)  # case answered FF: not reporting
+        self.assertEqual(("anc", 3), (st.anc_mode, st.anc_raw))
+        self.assertEqual(-3.0, st.level_db)
+        self.assertEqual("custom", st.eq["mode"])
+        self.assertEqual([0.0] * 5, st.eq["gains"])  # the flat custom curve the phone app had stored
+        self.assertEqual((4, 4), (st.eq["group"], st.eq["groups"]))
+
+    def test_preset_against_real_earbuds(self):
+        sess, script = self.replay("hw_eq_bass_20261212.txt")
+        rail = device.RailAnc(sess)
+        rail.select_preset("bass")
+        self.assertEqual("bass", rail.read_eq()["mode"])
+        self.assertEqual(len(script), sess.i)
+
+
+class SecondHardwareRun(unittest.TestCase):
+    """Behaviour seen on the real Rail ANC in the second hardware run (2026-12-12)."""
+
+    def test_buttons_written_whole_when_the_map_is_not_reported(self):
+        sess = FakeSession()
+        sess.agent.report_buttons = False
+        rail = device.RailAnc(sess)
+        full = rail.set_buttons("left", {"single": "volume_down", "double": "play_pause", "hold": "track_back"})
+        self.assertEqual({"single": "volume_down", "double": "play_pause", "triple": "stay_aware", "hold": "track_back"}, full)
+        w = [p for p in sess.sent if p.id == race.BUTTONS_SET][-1]
+        # side 1; single 0B (vol down), double 60 (play/pause, state 0E), triple 94, hold 5B (previous)
+        self.assertEqual("05 5A 23 00 03 00 01 "
+                         "00 00 0B 00 08 00 00 00 "
+                         "05 00 60 00 0E 00 00 00 "
+                         "06 00 94 00 08 00 00 00 "
+                         "02 00 5B 00 08 00 00 00", race.hexs(w.bytes()))
+        self.assertEqual({"single": "volume_down", "double": "play_pause", "triple": "stay_aware", "hold": "track_back"},
+                         device.button_names(sess.agent.buttons[1]))
+
+    def test_stay_aware_needs_the_learned_values(self):
+        sess = FakeSession()
+        rail = device.RailAnc(sess)
+        with self.assertRaises(device.RailError):
+            rail.set_noise("aware")  # PairFree's (4, 4): refused, as on the real earbuds
+        rail.aware_filter, rail.aware_type = 9, 0
+        rail.set_noise("aware")
+        self.assertEqual(("aware", 9), rail.anc_state())
+        self.assertEqual(bytes((9, 0, 0)), rail.anc_raw())

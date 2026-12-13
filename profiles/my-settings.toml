@@ -1,0 +1,17 @@
+# Your preferred Rail ANC settings (2026-12-12).
+# Send them with:  railanc apply --profile profiles/my-settings.toml
+
+[eq]
+# custom EQ, every band at the lowest point (-12 dB):
+# low 60 Hz, low-mid 250 Hz, mid 1 kHz, high-mid 4 kHz, high 12 kHz
+mode = "custom"
+gains = [-12, -12, -12, -12, -12]
+master = 0.0
+
+[buttons]
+left_single = "volume_down"
+left_double = "play_pause"
+left_hold = "track_back"
+right_single = "volume_up"
+right_double = "play_pause"
+right_hold = "track_forward"

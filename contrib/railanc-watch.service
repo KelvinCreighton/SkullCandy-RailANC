@@ -1,0 +1,14 @@
+# Applies your Rail ANC profile (~/.config/railanc/profile.toml) every time the earbuds connect.
+# Installed by tools/install-autostart.sh. Logs: journalctl --user -u railanc-watch -f
+[Unit]
+Description=Apply Skullcandy Rail ANC settings when the earbuds connect
+After=bluetooth.target
+
+[Service]
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/.local/bin/railanc watch
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

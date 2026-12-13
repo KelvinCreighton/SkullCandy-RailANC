@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.egg-info/
+# raw phone captures can contain other devices' addresses and data
+captures/*.log
+captures/*.zip
+captures/*.cfa
+test-report-*
+captures/*.tar.gz
+test2-report-*
+test3-report-*

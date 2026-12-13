@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "railanc"
+version = "0.1.0"
+description = "Control Skullcandy Rail ANC earbuds (EQ, noise cancelling, buttons) from Linux"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+railanc = "railanc.cli:main"
+
+[tool.setuptools]
+packages = ["railanc"]
