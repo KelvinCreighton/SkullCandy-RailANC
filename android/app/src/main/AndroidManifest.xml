@@ -9,8 +9,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Applying runs as a brief connected-device foreground service (a few seconds), started when the
-         earbuds connect. Android allows that start from the background only for an app linked to the
-         earbuds as their companion app (the one-time prompt when auto-apply is turned on). -->
+         earbuds connect. Android's connect event allows that start from the background; a companion link
+         to the earbuds (last permission below) allows it too, as the fallback. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />

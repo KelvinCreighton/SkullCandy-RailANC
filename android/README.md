@@ -14,8 +14,8 @@ Android 13 or newer. Made for and tested on a Pixel 8a with GrapheneOS.
    the Skullcandy app) is holding the earbuds' control channel.
 2. **Apply my settings**: the **Whenever the earbuds connect** switch, **Apply now**, and **Force
    re-apply**, which rewrites a custom EQ on both earbuds even if it looks right (use it if one earbud
-   sounds different). If Android drops the link auto-apply needs (re-pairing the earbuds does that),
-   a warning and **Link again** appear here.
+   sounds different). If Android ever blocks an automatic apply, a warning and **Link to earbuds**
+   appear here.
 3. **Sound (EQ)**: Music, Bass, Podcast or Custom, with five sliders (60 Hz to 12 kHz, -12 to +12 dB)
    and **Flat**.
 4. **Touch controls**: single, double and triple tap and press-and-hold, for each earbud.
@@ -45,9 +45,8 @@ Then either:
 2. Under **Choose your starting settings**, pick a built-in profile (or Factory defaults), then adjust
    anything you like.
 3. Tap **Apply now** and check the result.
-4. Turn on **Whenever the earbuds connect**. Android asks once: *"Allow RailANC to manage Rail ANC?"*
-   Tap **Allow**. This "companion device" link is what Android requires before an app may do
-   anything when a device connects while the app is closed.
+4. Turn on **Whenever the earbuds connect**. That's all: Android's own "device connected"
+   event lets RailANC run for a moment, also while it is closed.
 
 ## When does it run? (battery)
 

@@ -5,6 +5,10 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [android] 0.1.5: auto-apply no longer needs the companion link: Android's connect event already allows it, and
+  RailANC's own check was what stopped it once Android had dropped the link. If Android does refuse, a warning offers
+  **Link to earbuds**, and every step of linking is in the log. Not yet confirmed on the phone.
+- [protocol] The both-earbud EQ repair worked on the real earbuds (2026-12-30): one was on Music, and was put right.
 - [protocol] First pairing check on the real earbuds: both refuse to list their pairing keys and address (status FF).
   The firmware text's fields are now kept apart.
 - [android] 0.1.4: Fixed: the pairing diary's wait after a connect held back Android's next Bluetooth messages by up

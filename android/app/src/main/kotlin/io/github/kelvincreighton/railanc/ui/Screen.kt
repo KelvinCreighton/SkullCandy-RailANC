@@ -77,6 +77,7 @@ interface Actions {
     fun retry()
     fun chooseDevice()
     fun setAutoApply(on: Boolean)
+    fun link()
     fun applyNow()
     fun forceApply()
     fun changeProfile(p: Profile, part: Profile)
@@ -148,7 +149,7 @@ fun EarbudsCard(st: EarbudsState, last: LastResult?, a: Actions) {
 }
 
 @Composable
-fun AutoApplyCard(autoApply: Boolean, linked: Boolean, busy: Boolean, hasProfile: Boolean, a: Actions) {
+fun AutoApplyCard(autoApply: Boolean, blocked: Boolean, busy: Boolean, hasProfile: Boolean, a: Actions) {
     Section("Apply my settings") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -160,13 +161,13 @@ fun AutoApplyCard(autoApply: Boolean, linked: Boolean, busy: Boolean, hasProfile
             }
             Switch(checked = autoApply, onCheckedChange = a::setAutoApply, enabled = hasProfile)
         }
-        if (autoApply && !linked) {
+        if (autoApply && blocked) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Not working: Android no longer links RailANC to the earbuds.",
+                    "Android blocked the last automatic apply. Linking RailANC to the earbuds allows it.",
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                 )
-                TextButton(onClick = { a.setAutoApply(true) }) { Text("Link again") }
+                TextButton(onClick = { a.link() }) { Text("Link to earbuds") }
             }
         }
         Button(onClick = a::applyNow, enabled = !busy && hasProfile, modifier = Modifier.fillMaxWidth()) { Text("Apply now") }
@@ -363,7 +364,7 @@ fun Screen(
     st: EarbudsState,
     last: LastResult?,
     autoApply: Boolean,
-    linked: Boolean,
+    blocked: Boolean,
     profile: Profile?,
     builtIns: List<String>,
     loadBuiltIn: (String) -> Profile,
@@ -387,7 +388,7 @@ fun Screen(
             }
             StartCard(builtIns, current, a::startWith, loadBuiltIn, factory)
         } else {
-            AutoApplyCard(autoApply, linked, st.working != null, true, a)
+            AutoApplyCard(autoApply, blocked, st.working != null, true, a)
             SoundCard(profile, a)
             ControlsCard(profile, a)
         }

@@ -11,8 +11,8 @@ import android.os.Looper
 import java.util.concurrent.Executor
 
 /**
- * The companion-device link: Android's one-time "Allow RailANC to manage …?" prompt. It is what lets RailANC
- * start its short apply when the earbuds connect while the app is closed. It doesn't keep anything running.
+ * The companion-device link: Android's one-time "Allow RailANC to manage …?" prompt. Only a
+ * fallback: the connect event already lets RailANC start its short apply; the link allows it on a phone that says no.
  */
 object CompanionLink {
     fun isLinked(context: Context, address: String): Boolean {

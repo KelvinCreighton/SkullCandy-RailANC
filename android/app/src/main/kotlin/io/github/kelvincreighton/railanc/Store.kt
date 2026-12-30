@@ -30,6 +30,15 @@ class Store(private val context: Context) {
         _autoApply.value = on
     }
 
+    /** Whether Android refused the last automatic apply. Linking the earbuds (CompanionLink) is the remedy. */
+    private val _startBlocked = MutableStateFlow(prefs.getBoolean("start_blocked", false))
+    val startBlocked: StateFlow<Boolean> = _startBlocked
+
+    fun setStartBlocked(on: Boolean) {
+        prefs.edit().putBoolean("start_blocked", on).apply()
+        _startBlocked.value = on
+    }
+
     private val _last = MutableStateFlow(
         if (prefs.contains("last_time")) {
             LastResult(

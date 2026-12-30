@@ -44,14 +44,14 @@ class ApplyService : Service() {
         private const val EXTRA_TRIGGER = "trigger"
         private const val NOTIFY_APPLYING = 1
         private const val NOTIFY_PROBLEM = 2
-        private const val NOTIFY_UNLINKED = 3
+        private const val NOTIFY_BLOCKED = 3
 
         /** Starts an apply. Returns false when Android doesn't allow a start from the background right now. */
         fun start(context: Context, trigger: String): Boolean = try {
             context.startForegroundService(Intent(context, ApplyService::class.java).putExtra(EXTRA_TRIGGER, trigger))
             true
-        } catch (e: IllegalStateException) { // ForegroundServiceStartNotAllowedException is one
-            context.rail.logs.note("Android did not allow the apply to start ($trigger): ${e.javaClass.simpleName}")
+        } catch (e: RuntimeException) { // ForegroundServiceStartNotAllowedException, or a SecurityException
+            context.rail.logs.note("Android did not allow the apply to start ($trigger): ${e.javaClass.simpleName}: ${e.message}")
             false
         }
 
@@ -59,14 +59,14 @@ class ApplyService : Service() {
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
 
-        /** Auto-apply is on but Android dropped the companion link (forgetting or re-pairing the earbuds does that). */
-        fun notifyUnlinked(context: Context) {
-            val text = "Android no longer links RailANC to the earbuds, so your settings aren't sent. Tap, then choose Link again."
+        /** Auto-apply is on, but Android refused to let it start. */
+        fun notifyBlocked(context: Context) {
+            val text = "Android didn't let RailANC send your settings when the earbuds connected. Tap, then choose Link to earbuds."
             context.getSystemService(NotificationManager::class.java).notify(
-                NOTIFY_UNLINKED,
+                NOTIFY_BLOCKED,
                 Notification.Builder(context, RailApp.CHANNEL_PROBLEMS)
                     .setSmallIcon(R.drawable.ic_earbuds)
-                    .setContentTitle("Auto-apply has stopped working")
+                    .setContentTitle("Your earbud settings weren't sent")
                     .setContentText(text)
                     .setStyle(Notification.BigTextStyle().bigText(text))
                     .setContentIntent(openApp(context))
@@ -76,7 +76,7 @@ class ApplyService : Service() {
             )
         }
 
-        fun clearUnlinked(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTIFY_UNLINKED)
+        fun clearBlocked(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTIFY_BLOCKED)
 
         private fun progress(context: Context): Notification =
             Notification.Builder(context, RailApp.CHANNEL_APPLY)

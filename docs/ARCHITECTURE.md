@@ -55,10 +55,11 @@ earbuds, waits 5 seconds, then runs the profile apply (up to 3 tries).
 
 Android: nothing runs in the background. A manifest receiver for Android's
 `ACL_CONNECTED` broadcast wakes the app when any Bluetooth device connects; if it's the
-linked Rail ANC, it starts a short foreground service ("Applying your earbud settings…"),
-which waits a few seconds, applies the profile and stops. The one-time *companion device*
-link (Android's "Allow RailANC to manage …?" prompt) is what lets an app start that service
-from the background. With Bluetooth off, nothing ever runs.
+chosen Rail ANC, it starts a short foreground service ("Applying your earbud settings…"),
+which waits a few seconds, applies the profile and stops. Android's Bluetooth app sends that
+broadcast with a short permission to start a foreground service (`Util.getTempBroadcastOptions`,
+read in the Android 17 source). If Android refuses anyway, the app says so and offers the
+*companion device* link, which allows it too. With Bluetooth off, nothing ever runs.
 
 Both versions apply a profile the same way (`profile.py` / `Profile.kt`):
 

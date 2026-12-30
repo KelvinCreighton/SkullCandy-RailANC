@@ -27,13 +27,13 @@ class ConnectReceiver : BroadcastReceiver() {
                     PairingLog.snapshot(app, "5 s after connecting", always = true)
                 }
                 if (!app.store.autoApply.value) return
-                if (!CompanionLink.isLinked(context, device.address)) {
-                    app.logs.note("earbuds connected, but RailANC isn't linked to them as companion app; not applying")
-                    ApplyService.notifyUnlinked(context)
-                    return
-                }
-                app.logs.note("earbuds connected; applying")
-                ApplyService.start(context, "connect")
+                // Android lets an app that receives this event start a service for a few seconds, linked or not
+                // (Bluetooth's Util.getTempBroadcastOptions). The companion link is only the fallback.
+                val started = ApplyService.start(context, "connect")
+                val linked = CompanionLink.isLinked(context, device.address)
+                app.logs.note("earbuds connected; " + (if (started) "applying" else "Android blocked the apply") + if (linked) "" else " (no companion link)")
+                app.store.setStartBlocked(!started)
+                if (started) ApplyService.clearBlocked(context) else ApplyService.notifyBlocked(context)
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> app.earbuds.onDisconnected()
         }

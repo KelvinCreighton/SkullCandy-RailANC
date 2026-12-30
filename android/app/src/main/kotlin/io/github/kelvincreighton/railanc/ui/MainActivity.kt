@@ -2,7 +2,6 @@ package io.github.kelvincreighton.railanc.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -37,12 +36,9 @@ import io.github.kelvincreighton.railanc.PairingLog
 import io.github.kelvincreighton.railanc.Store
 import io.github.kelvincreighton.railanc.core.Profile
 import io.github.kelvincreighton.railanc.rail
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    /** Whether Android still has the companion link auto-apply needs (re-pairing the earbuds removes it). */
-    private val linked = MutableStateFlow(true)
     private lateinit var permissions: ActivityResultLauncher<Array<String>>
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,17 +61,12 @@ class MainActivity : ComponentActivity() {
                     val st by app.earbuds.state.collectAsState()
                     val last by app.store.last.collectAsState()
                     val autoApply by app.store.autoApply.collectAsState()
-                    val isLinked by linked.collectAsState()
+                    val blocked by app.store.startBlocked.collectAsState()
                     val profile by app.store.profile.collectAsState()
                     var showDevices by remember { mutableStateOf(false) }
 
                     val linkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-                        if (r.resultCode == Activity.RESULT_OK) {
-                            checkLink()
-                            app.store.setAutoApply(true) // the onLinked callback writes the note
-                        } else {
-                            toast("Auto-apply needs that permission; it stays off.")
-                        }
+                        app.logs.note("link: prompt closed, result ${r.resultCode}") // the onLinked callback does the rest
                     }
                     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                         if (uri == null) return@rememberLauncherForActivityResult
@@ -111,33 +102,37 @@ class MainActivity : ComponentActivity() {
                         override fun shareLog() = share()
                         override fun askPermissions() = this@MainActivity.askPermissions()
 
-                        override fun setAutoApply(on: Boolean) {
-                            if (!on) {
-                                app.store.setAutoApply(false)
-                                return
-                            }
+                        override fun setAutoApply(on: Boolean) = app.store.setAutoApply(on)
+
+                        override fun link() {
                             val address = app.store.address ?: return toast("Choose your earbuds first.")
                             if (CompanionLink.isLinked(this@MainActivity, address)) {
-                                checkLink()
-                                app.store.setAutoApply(true)
+                                app.logs.note("link: Android already links RailANC to the earbuds")
+                                linkDone()
                                 return
                             }
+                            app.logs.note("link: asking Android")
                             CompanionLink.link(
                                 this@MainActivity, address,
-                                onPrompt = { linkLauncher.launch(IntentSenderRequest.Builder(it).build()) },
-                                onLinked = {
-                                    checkLink()
-                                    app.store.setAutoApply(true)
-                                    app.logs.note("linked to the earbuds as their companion app; auto-apply on")
+                                onPrompt = {
+                                    app.logs.note("link: Android's prompt is opening")
+                                    linkLauncher.launch(IntentSenderRequest.Builder(it).build())
                                 },
-                                onFailure = { toast("Android couldn't link RailANC to the earbuds: $it") },
+                                onLinked = {
+                                    app.logs.note("link: linked to the earbuds as their companion app")
+                                    linkDone()
+                                },
+                                onFailure = {
+                                    app.logs.note("link: failed: $it")
+                                    toast("Android couldn't link RailANC to the earbuds: $it")
+                                },
                             )
                         }
                     }
 
                     androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
                         Screen(
-                            st = st, last = last, autoApply = autoApply, linked = isLinked, profile = profile,
+                            st = st, last = last, autoApply = autoApply, blocked = blocked, profile = profile,
                             builtIns = app.store.builtInProfiles(), loadBuiltIn = app.store::builtInProfile, factory = Store.FACTORY,
                             version = pi.versionName ?: "",
                             selfCheck = app.earbuds::selfCheckResult,
@@ -154,7 +149,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         rail.earbuds.screenVisible = true
-        checkLink()
+        if (!rail.store.startBlocked.value) ApplyService.clearBlocked(this)
         rail.scope.launch { PairingLog.snapshot(this@MainActivity, "RailANC opened", always = true) }
         rail.scope.launch { rail.earbuds.refresh() }
     }
@@ -164,9 +159,10 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun checkLink() {
-        linked.value = rail.store.address?.let { CompanionLink.isLinked(this, it) } ?: true
-        if (linked.value) ApplyService.clearUnlinked(this)
+    private fun linkDone() {
+        rail.store.setStartBlocked(false)
+        ApplyService.clearBlocked(this)
+        toast("Linked. Your settings will be sent the next time the earbuds connect.")
     }
 
     private fun askPermissions() =

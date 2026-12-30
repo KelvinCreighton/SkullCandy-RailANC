@@ -155,7 +155,8 @@ backup of every key it touches first (`railanc restore`).
 | Re-selecting the custom group (`00 09 00 00 04`) while the connected earbud holds the curve does not reveal or repair this | HW log |
 | Changing the curve in the Skullcandy app and changing it back repaired it | HW-OK |
 | The app stores the 250 Hz bandwidth as `50 6B` (rounded down), railanc as `51 6B`. Compare bands and gains, not every byte | HW log |
-| Running-group read relayed to the other earbud (`01 09 00 00` inside `01 0D`) | INFERRED. Sent for the log only; its answer isn't used |
+| Running-group read relayed to the other earbud (`01 09 00 00` inside `01 0D`) | HW-OK 2026-12-30: answered group 1 while the connected one ran group 4. Used for the log only |
+| 2026-12-30: the other earbud ran Music (1), and all 185 bytes of its custom curve (`00 EF`) equalled the flat one in the 2026-12-12 recording (hw-status). The repair wrote both and they matched | HW log. So one earbud can go back to older or default settings; why is unknown. If it resets itself, that could also explain section 11 (INFERRED) |
 
 ## 11. Lost pairings (open, 2026-12-29)
 

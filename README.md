@@ -9,7 +9,7 @@ It comes in two versions that speak the same protocol:
 | | What it is | Auto-apply on connect | Folder |
 |---|---|---|---|
 | **Linux** | a terminal command (`railanc`) plus a small background service | systemd user service | [`linux/`](linux/README.md) |
-| **Android** | an app with one settings screen, a notification and a Quick Settings tile | Android's companion-device link | [`android/`](android/README.md) |
+| **Android** | an app with one settings screen, a notification and a Quick Settings tile | Android's connect event plus a short foreground service | [`android/`](android/README.md) |
 
 No account, no internet, no tracking. The Android app doesn't even have the internet permission.
 
@@ -28,7 +28,7 @@ Both versions have been used with real Rail ANC earbuds: Linux since 2026-12-12,
 | Noise cancelling on / off | works | built, not confirmed |
 | Stay-Aware | **not working**: the earbuds refuse the commands tried so far | same |
 | Noise cancelling strength | read only | not shown |
-| Apply your settings on every connect | works (systemd service) | works (companion device) |
+| Apply your settings on every connect | works (systemd service) | works (companion link until 0.1.4; without it since 0.1.5, not confirmed) |
 | One-tap apply | `railanc apply` | Quick Settings tile |
 
 ## How it works, in one paragraph
