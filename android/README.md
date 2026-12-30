@@ -71,7 +71,8 @@ permission. That keeps it asleep until you need it again (then allow it again).
 ## If something goes wrong
 
 Tap **Share log** and send the file. It holds the frames exchanged with the earbuds, in the same
-format as the Linux version's logs (no Bluetooth addresses), and your current settings. About shows
+format as the Linux version's logs (no Bluetooth addresses), your current settings, and a pairing diary
+(when the earbuds were paired, connected or refused; pairing keys appear only as short fingerprints). About shows
 an *EQ maths self-check*: this phone must compute the custom-EQ filters exactly like the Linux
 version, and it says so.
 

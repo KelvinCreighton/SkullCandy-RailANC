@@ -42,6 +42,8 @@ class Bud:
         self.buttons = {1: [(0, 0, 0x60), (5, 0, 0x5A), (6, 0, 0x94), (2, 0, 0xBE)],
                         2: [(0, 0, 0x60), (5, 0, 0x5A), (6, 0, 0x94), (2, 0, 0xBE)]}
         self.log = []
+        self.address = bytes(range(1, 7))
+        self.link_keys = [bytes([0x11] * 16), bytes([0x22] * 16)]  # made up
 
     def handle(self, p: race.Packet) -> race.Packet | None:
         self.log.append(p)
@@ -85,6 +87,12 @@ class Bud:
         if p.id == race.BATTERY:
             self.followup = race.Packet(p.id, bytes((0, 0, self.battery)), race.TYPE_INDICATION)
             return R(b"\x00")
+        if p.id == race.BD_ADDRESS:
+            return R(b"\x00\x00" + self.address)
+        if p.id == race.BUILD_VERSION:
+            return R(b"\x00SIM_V1.0.1")
+        if p.id == race.LINK_KEYS:
+            return R(bytes((0, len(self.link_keys), 0)) + b"\x00".join(bytes(6) + k for k in self.link_keys))
         if p.id == race.CASE_BATTERY:
             return R(bytes((self.case,)) if self.case == 0xFF else bytes((0, self.case)))  # FF: case not reporting
         if p.id == race.BUTTONS_GET:
@@ -244,9 +252,9 @@ def recording_session(sim: RailSim):
             self.lines = []
 
         def send(self, p):
-            self.lines.append(f"TX {p.describe()}")
+            self.lines.append(f"TX {p.describe(hide=False)}")
             for a in sim.answer(p):
-                self.lines.append(f"RX {a.describe()}")
+                self.lines.append(f"RX {a.describe(hide=False)}")
                 self.pending.append(a)
 
         def _pump(self, timeout):

@@ -29,6 +29,7 @@ class RailApp : Application() {
         store = Store(this)
         logs = Logs(this)
         earbuds = Earbuds(this, store, logs, scope)
+        PairingLog.listen(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_APPLY, "Applying settings", NotificationManager.IMPORTANCE_LOW).apply {

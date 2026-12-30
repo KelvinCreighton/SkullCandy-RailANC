@@ -57,6 +57,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Pairing trouble, for the log only. Android sends these to closed apps too; only the system can send them. -->
+        <receiver
+            android:name=".PairingReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.KEY_MISSING" />
+                <action android:name="android.bluetooth.device.action.PAIRING_REQUEST" />
+            </intent-filter>
+        </receiver>
+
         <!-- The Quick Settings tile. Only the system can bind it. -->
         <service
             android:name=".ApplyTileService"

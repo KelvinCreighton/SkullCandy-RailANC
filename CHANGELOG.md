@@ -5,6 +5,12 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [protocol] A pairing check, to find out why the earbuds need pairing again: both earbuds are asked which pairing
+  keys they hold (0CC0), their address (0CD5) and firmware (1E08). Keys and addresses are never logged, only salted
+  fingerprints. Read-only. Not yet tried on the real earbuds.
+- [linux] 0.1.2: `railanc pairing` writes a report to share; `watch` keeps a pairing diary.
+- [android] 0.1.3: Share log now holds a pairing diary: missing keys, pairing requests and changes, encryption, and
+  what each earbud remembers.
 - [protocol] Fixed: one earbud could keep a different EQ (and be louder) while every apply said "already in
   place", because only the connected earbud was read. Both earbuds' EQ is now checked before and after
   (bands and filter coefficients), and rewritten if either is wrong. Not yet tried on the real earbuds.

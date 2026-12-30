@@ -111,6 +111,12 @@ class ConversationTest {
                             "eq_group" to s.eq.group, "eq_groups" to s.eq.groups,
                         )
                     }
+                    "pairing" -> Pairing.readMemory(rail, "test".toByteArray()).let {
+                        mapOf(
+                            "verdict" to it.verdict(), "firmware" to it.connected.firmware,
+                            "connected_keys" to it.connected.keys!!.joinToString(" "), "other_keys" to it.other!!.keys!!.joinToString(" "),
+                        )
+                    }
                     "read_eq" -> rail.readEq().let { mapOf("eq_mode" to it.mode, "eq_gains" to it.gains) }
                     "preset" -> { rail.selectPreset(st.getValue("name").jsonPrimitive.content); emptyMap() }
                     "buttons" -> mapOf(

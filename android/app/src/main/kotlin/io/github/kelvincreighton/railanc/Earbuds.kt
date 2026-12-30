@@ -7,6 +7,7 @@ import io.github.kelvincreighton.railanc.core.CustomEq
 import io.github.kelvincreighton.railanc.core.EqBackup
 import io.github.kelvincreighton.railanc.core.EqInfo
 import io.github.kelvincreighton.railanc.core.Packet
+import io.github.kelvincreighton.railanc.core.Pairing
 import io.github.kelvincreighton.railanc.core.Profile
 import io.github.kelvincreighton.railanc.core.Race
 import io.github.kelvincreighton.railanc.core.RailAnc
@@ -59,6 +60,20 @@ class Earbuds(private val context: Context, private val store: Store, private va
     @Volatile var screenVisible = false
 
     @Volatile private var lastAutoApply = 0L
+
+    /** Whether to ask the earbuds what they remember of their pairings: once per connection. */
+    @Volatile private var askMemory = true
+
+    private fun noteMemory(rail: RailAnc) {
+        if (!askMemory) return
+        try {
+            val m = Pairing.readMemory(rail, PairingLog.salt(context))
+            askMemory = false
+            PairingLog.earbuds(context, m)
+        } catch (e: Exception) { // extra information only: it must never fail what the person asked for
+            logs.pairing("  could not read the earbuds' pairing memory: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
 
     fun device(): BluetoothDevice? = store.address?.let { Bt.device(context, it) }
 
@@ -128,7 +143,7 @@ class Earbuds(private val context: Context, private val store: Store, private va
             return
         }
         try {
-            val st = withRail("status", "Reading the earbuds…") { it.status(withButtons = false) }
+            val st = withRail("status", "Reading the earbuds…") { rail -> rail.status(withButtons = false).also { noteMemory(rail) } }
             _state.update { it.copy(conn = Conn.CONNECTED, battery = st.battery, eq = st.eq, ancMode = st.ancMode, problem = null) }
         } catch (e: Exception) {
             if (e is RailException || e is BtException) failed(e, d) else throw e
@@ -154,7 +169,7 @@ class Earbuds(private val context: Context, private val store: Store, private va
         val lines = ArrayList<String>()
         return try {
             val ok = withRail(label, working) { rail ->
-                applyProfile(rail, prof, backup = ::saveBackup, force = force) { lines.add(it); logs.line("         $it") }
+                applyProfile(rail, prof, backup = ::saveBackup, force = force) { lines.add(it); logs.line("         $it") }.also { noteMemory(rail) }
             }
             val problem = if (ok) null else lines.lastOrNull { "failed" in it }
             _state.update { it.copy(conn = Conn.CONNECTED, problem = problem) }
@@ -233,6 +248,7 @@ class Earbuds(private val context: Context, private val store: Store, private va
     }
 
     fun onConnected() {
+        askMemory = true
         _state.update { it.copy(conn = Conn.CONNECTED, problem = null) }
         if (screenVisible && !store.autoApply.value) scope.launch { delay(4000); refresh() }
     }

@@ -33,6 +33,7 @@ import androidx.core.content.FileProvider
 import io.github.kelvincreighton.railanc.ApplyService
 import io.github.kelvincreighton.railanc.Bt
 import io.github.kelvincreighton.railanc.CompanionLink
+import io.github.kelvincreighton.railanc.PairingLog
 import io.github.kelvincreighton.railanc.Store
 import io.github.kelvincreighton.railanc.core.Profile
 import io.github.kelvincreighton.railanc.rail
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         rail.earbuds.screenVisible = true
         checkLink()
+        rail.scope.launch { PairingLog.snapshot(this@MainActivity, "RailANC opened", always = true) }
         rail.scope.launch { rail.earbuds.refresh() }
     }
 

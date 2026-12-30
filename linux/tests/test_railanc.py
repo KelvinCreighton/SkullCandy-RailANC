@@ -377,6 +377,38 @@ class BothEarbuds(unittest.TestCase):
         self.assertIn("failed", lines[0])
 
 
+class PairingMemory(unittest.TestCase):
+    """Reading what the earbuds remember must never write a pairing secret down."""
+
+    def test_secrets_stay_out_of_the_logs(self):
+        key, addr = bytes(range(0x40, 0x50)), bytes(range(0xA0, 0xA6))
+        for cmd, body in ((race.LINK_KEYS, bytes((0, 1, 0)) + addr + key), (race.BD_ADDRESS, b"\x00\x00" + addr)):
+            rsp = race.Packet(cmd, body, race.TYPE_RESPONSE)
+            relayed = race.Packet(race.RELAY, b"\x05\x0B" + rsp.bytes(), race.TYPE_INDICATION)
+            cut = race.Packet(race.RELAY, relayed.payload[:-3], race.TYPE_INDICATION)
+            for p in (rsp, relayed, cut):
+                for secret in (key, addr):
+                    self.assertNotIn(race.hexs(secret[:3]), str(p))
+        self.assertIn("05 5B", race.Packet(race.BATTERY, b"\x00", race.TYPE_RESPONSE).describe())
+
+    def test_odd_answers_are_reported_not_raised(self):
+        from railanc import pairing
+        R = lambda b: race.Packet(race.LINK_KEYS, b, race.TYPE_RESPONSE)
+        for p in (None, R(b""), R(b"\x00"), R(b"\xff"), R(b"\x00\x02\x00" + bytes(22)), R(b"\x00\xf0")):
+            keys, note = pairing.parse_keys(p, b"s")
+            self.assertIsNone(keys)
+            self.assertTrue(note)
+        self.assertEqual(([], ""), pairing.parse_keys(R(b"\x00\x00\x00"), b"s"))
+
+    def test_bluez_lines_lose_their_addresses(self):
+        from railanc import cli
+        out = cli.hide_addresses("dev_AA_BB_CC_DD_EE_FF AA:BB:CC:DD:EE:FF 11:22:33:44:55:66", b"s")
+        self.assertNotIn("BB", out)
+        a, b, c = out.replace("dev_", "").split()
+        self.assertEqual(a, b)
+        self.assertNotEqual(b, c)
+
+
 class OpenOnce(unittest.TestCase):
     """Regression (first hardware run, 2026-12-12): open_session opened RFCOMM, then 'with' opened it
     a second time, and the earbuds answered EBUSY."""
@@ -486,6 +518,11 @@ class SharedConversations(unittest.TestCase):
                         got = {"chip": s.chip, "battery": s.battery, "anc_mode": s.anc_mode, "anc_raw": s.anc_raw,
                                "level_db": s.level_db, "eq_mode": s.eq.get("mode"), "eq_gains": s.eq.get("gains"),
                                "eq_group": s.eq.get("group"), "eq_groups": s.eq.get("groups")}
+                    elif do == "pairing":
+                        from railanc import pairing
+                        m = pairing.read_memory(rail, b"test")
+                        got = {"verdict": m.verdict(), "firmware": m.connected.firmware,
+                               "connected_keys": " ".join(m.connected.keys), "other_keys": " ".join(m.other.keys)}
                     elif do == "read_eq":
                         e = rail.read_eq()
                         got = {"eq_mode": e.get("mode"), "eq_gains": e.get("gains")}

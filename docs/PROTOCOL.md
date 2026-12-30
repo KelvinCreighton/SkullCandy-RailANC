@@ -156,3 +156,18 @@ backup of every key it touches first (`railanc restore`).
 | Changing the curve in the Skullcandy app and changing it back repaired it | HW-OK |
 | The app stores the 250 Hz bandwidth as `50 6B` (rounded down), railanc as `51 6B`. Compare bands and gains, not every byte | HW log |
 | Running-group read relayed to the other earbud (`01 09 00 00` inside `01 0D`) | INFERRED. Sent for the log only; its answer isn't used |
+
+## 11. Lost pairings (open, 2026-12-29)
+
+The earbuds sometimes need pairing again, on an Android 17 phone and on a Fedora laptop alike, also after the
+official reset. Both hosts losing it points at the earbuds. Working theory, **INFERRED**: each earbud keeps its own
+pairing keys, as it does its EQ, and one copy goes stale; the host then fails when that earbud answers.
+
+| What | Frame | Status |
+|---|---|---|
+| Pairing keys held | `05 5A 02 00 C0 0C` -> `<status> <count> <?>`, then per device 6 bytes address + 16 bytes key, 23 bytes apart | from race-toolkit; "does not work on many devices"; untried on the Rail ANC |
+| Own address | `05 5A 02 00 D5 0C` -> `<status> <role> <address x6>` | from race-toolkit; untried |
+| Firmware build | `05 5A 02 00 08 1E` -> text | from race-toolkit; untried |
+
+Each is also relayed to the other earbud. The answers to the first two are secrets or addresses: `describe()` hides
+them, and only salted fingerprints are kept. Never add a recording of them to `spec/`.

@@ -43,6 +43,7 @@ railanc buttons left single=volume_down double=play_pause hold=track_back
    to `~/.config/railanc/profile.toml` (see `../spec/profiles/example.toml`).
 3. Whenever the earbuds forget, run `railanc apply`. If one earbud sounds different from the other,
    `railanc apply --force` rewrites a custom EQ on both.
+4. If the earbuds need pairing again, run `railanc pairing` once they are back and share the report it writes.
 
 To have it happen by itself whenever the earbuds connect:
 

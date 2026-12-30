@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -14,7 +16,7 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     tomllib = None
 
-from . import __version__, btsnoop, profile, race
+from . import __version__, btsnoop, pairing, profile, race
 from .device import (BUTTON_ACTIONS, BUTTON_GESTURES, BUTTON_SIDES, EQ_BANDS_HZ, EQ_PRESETS, CustomEq, RailAnc,
                      RailError, button_names)
 from .transport import BtError, RaceSession, find_rail, is_connected, paired_devices, pick_race_channel, sdp_services
@@ -116,6 +118,87 @@ def save_config(address: str, channel: int) -> None:
     cfg = read_toml(CONFIG_FILE)
     cfg.update({"address": address, "channel": channel})
     write_toml(CONFIG_FILE, cfg, "# railanc: which earbuds to talk to (written by 'railanc setup')")
+
+
+# ------------------------------------------------------------------ the pairing diary (why do pairings get lost?)
+
+PAIRING_LOG = STATE_DIR / "pairing.log"
+
+
+def pairing_salt() -> bytes:
+    """Random, stays on this computer; makes the fingerprints meaningless elsewhere."""
+    f = STATE_DIR / "fingerprint-salt"
+    if not f.exists():
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(f, os.O_WRONLY | os.O_CREAT, 0o600), "wb") as out:
+            out.write(os.urandom(16))
+    return f.read_bytes()
+
+
+def hide_addresses(text: str, salt: bytes) -> str:
+    return re.sub(r"(?i)\b(?:[0-9A-F]{2}:){5}[0-9A-F]{2}\b|(?<=dev_)(?:[0-9A-F]{2}_){5}[0-9A-F]{2}",
+                  lambda m: "#" + pairing.fingerprint(salt, m.group(0).upper().replace("_", ":").encode())[:4], text)
+
+
+def pairing_note(text: str) -> None:
+    PAIRING_LOG.parent.mkdir(parents=True, exist_ok=True)
+    if PAIRING_LOG.exists() and PAIRING_LOG.stat().st_size > 1_000_000:
+        PAIRING_LOG.replace(PAIRING_LOG.with_suffix(".old.log"))
+    with open(PAIRING_LOG, "a") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+
+
+def bluez_state(address: str) -> str:
+    """What this computer holds: 'Paired yes, Bonded yes, ...', or that the earbuds are gone from its list."""
+    try:
+        r = subprocess.run(["bluetoothctl", "info", address], capture_output=True, text=True, timeout=10)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        return f"? ({type(e).__name__})"
+    got = re.findall(r"^\s*(Paired|Bonded|Trusted|Blocked|Connected): (\w+)", r.stdout, re.M)
+    return ", ".join(f"{k} {v}" for k, v in got) or "NOT in this computer's list"
+
+
+def note_earbud_memory(rail: RailAnc) -> list[str]:
+    """Ask the earbuds what they remember, and write it down. Never makes the command around it fail."""
+    try:
+        lines = pairing.read_memory(rail, pairing_salt()).lines()
+    except (BtError, RailError, OSError) as e:
+        lines = [f"could not read the earbuds' pairing memory: {e}"]
+    for line in lines:
+        pairing_note("  " + line)
+    return lines
+
+
+def cmd_pairing(args) -> int:
+    """Everything known about the pairing right now, plus the diary, in one file to share."""
+    address, _ = resolve_target(args)
+    salt = pairing_salt()
+    state = bluez_state(address)
+    pairing_note(f"railanc pairing: this computer has: {state}")
+    out = [f"railanc {__version__} pairing report, {time.strftime('%Y-%m-%d %H:%M:%S')}", f"This computer: {state}"]
+    if is_connected(address):
+        try:
+            sess, _ = open_session(args)
+            with sess:
+                out += note_earbud_memory(make_rail(sess))
+        except (BtError, SystemExit) as e:
+            out.append(f"could not ask the earbuds: {hide_addresses(str(e), salt)}")
+    else:
+        out.append("The earbuds aren't connected, so they could not be asked.")
+    print("\n".join(out))
+    out += ["", "== diary", PAIRING_LOG.read_text()[-60_000:], "== Bluetooth service, last 14 days"]
+    try:
+        r = subprocess.run(["journalctl", "-u", "bluetooth", "--since", "14 days ago", "--no-pager", "-o", "short-iso"],
+                           capture_output=True, text=True, timeout=30)
+        k = subprocess.run(["journalctl", "-k", "--since", "14 days ago", "--no-pager", "-o", "short-iso", "-g", "bluetooth"],
+                           capture_output=True, text=True, timeout=30)
+        out += r.stdout.splitlines()[-600:] + ["== kernel, Bluetooth lines"] + k.stdout.splitlines()[-200:]
+    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        out.append(f"could not read the system log: {type(e).__name__}")
+    f = STATE_DIR / "pairing-report.txt"
+    f.write_text(hide_addresses("\n".join(out), salt) + "\n")
+    print(f"\nFull report: {f}")
+    return 0
 
 
 # ------------------------------------------------------------------ commands
@@ -361,7 +444,9 @@ def cmd_apply(args) -> int:
         raise SystemExit("The profile has problems:\n  " + "\n  ".join(problems))
     sess, _ = open_session(args)
     with sess:
-        ok = profile.apply(make_rail(sess), prof, STATE_DIR / "backups", force=getattr(args, "force", False))
+        rail = make_rail(sess)
+        ok = profile.apply(rail, prof, STATE_DIR / "backups", force=getattr(args, "force", False))
+        note_earbud_memory(rail)
     print("Done." if ok else "Some settings were not applied (see above).")
     return 0 if ok else 1
 
@@ -369,7 +454,15 @@ def cmd_apply(args) -> int:
 def _connect_events(address: str, interval: float):
     """Yield once each time the earbuds connect. Listens to BlueZ's D-Bus signals through 'gdbus monitor'
     (part of glib2, always on Fedora); falls back to checking every few seconds if gdbus is missing."""
-    import subprocess
+    def diary(line: str) -> None:
+        for prop in ("Connected", "Paired", "Bonded", "Trusted"):
+            m = re.search(rf"'{prop}': <(true|false)>", line)
+            if m and dev in line:
+                pairing_note(f"{prop} -> {m.group(1)}")
+        if re.search(rf"{dev}'?, \[.*'org\.bluez\.Device1'", line) and "InterfacesRemoved" in line:
+            pairing_note("THE EARBUDS WERE REMOVED FROM THIS COMPUTER'S LIST")
+        elif "InterfacesAdded" in line and re.search(rf"{dev}'?, \{{'org\.freedesktop", line):
+            pairing_note("the earbuds were added to this computer's list")
 
     dev = "dev_" + address.replace(":", "_")
     if is_connected(address):
@@ -388,6 +481,7 @@ def _connect_events(address: str, interval: float):
                     yield "connected"
                 was = now
         for line in proc.stdout:
+            diary(line)
             if dev in line and "'Connected': <true>" in line:
                 yield "connected"
         proc.wait()
@@ -405,6 +499,7 @@ def cmd_watch(args) -> int:
     for why in _connect_events(address, args.interval):
         if time.monotonic() - last < 20:  # one apply per connection, even if BlueZ repeats the signal
             continue
+        pairing_note(f"earbuds {why}: this computer has: {bluez_state(address)}")
         print(f"{time.strftime('%H:%M:%S')} earbuds {why}; applying in {args.delay:g} s", flush=True)
         time.sleep(args.delay)  # let the audio link settle first
         for attempt in range(1, 4):
@@ -514,6 +609,9 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--interval", type=float, default=5.0, help="seconds between connection checks")
     w.add_argument("--delay", type=float, default=5.0, help="seconds to wait after connecting before applying")
     w.set_defaults(fn=cmd_watch)
+
+    sub.add_parser("pairing", help="find out why the earbuds need pairing again: what each side remembers, and a report to share"
+                   ).set_defaults(fn=cmd_pairing)
 
     r = sub.add_parser("restore", help="put back an EQ backup taken before a custom EQ write")
     r.add_argument("backup")

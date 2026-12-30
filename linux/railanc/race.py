@@ -38,6 +38,9 @@ RELAY = 0x0D01
 PEQ_REALTIME = 0x0E03
 ANC = 0x0E06
 PEQ_SYNC_UI = 0x0E2B
+LINK_KEYS = 0x0CC0
+BD_ADDRESS = 0x0CD5
+BUILD_VERSION = 0x1E08
 FIRMWARE = 0x1C07
 SKU_READ = 0x0043
 SERIAL_READ = 0x0041
@@ -76,6 +79,8 @@ NAMES = {
     0x0CD4: "agent_channel", 0x0CD6: "battery", 0x0D00: "relay_dst", 0x0D01: "relay", 0x0E03: "peq_realtime",
     0x0E06: "anc", 0x0E2B: "peq_sync_ui", 0x1C07: "firmware", 0x2C82: "config_set", 0x2C83: "config_get",
 }
+NAMES.update({LINK_KEYS: "link_keys", BD_ADDRESS: "bd_address", BUILD_VERSION: "build_version"})
+PRIVATE = (LINK_KEYS, BD_ADDRESS)  # their answers hold pairing secrets or addresses: never logged
 TYPE_NAMES = {0x5A: "cmd", 0x5B: "rsp", 0x5C: "cmd-nr", 0x5D: "ind"}
 
 
@@ -149,8 +154,19 @@ class Packet:
             return p[min(3, len(p)):]
         return p[min(1, len(p)):]
 
-    def describe(self) -> str:
+    @property
+    def private(self) -> bool:
+        """Whether this is an answer (direct or relayed) that must not be written down."""
+        if self.type in (TYPE_COMMAND, TYPE_COMMAND_NO_RESPONSE):
+            return False
+        if self.id == RELAY:  # also when the inner frame is cut short: look at its id, not at the whole
+            return len(self.payload) >= 8 and u16(self.payload, 6) in PRIVATE
+        return self.id in PRIVATE
+
+    def describe(self, hide: bool = True) -> str:
         name = NAMES.get(self.id, f"0x{self.id:04X}")
+        if hide and self.private:
+            return f"[{TYPE_NAMES.get(self.type, hex(self.type))} {name}] (private answer, {len(self.payload)} bytes, not logged)"
         return f"[{TYPE_NAMES.get(self.type, hex(self.type))} {name}] {hexs(self.bytes())}"
 
     def __str__(self) -> str:

@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent.parent
 SPEC = HERE.parent / "spec"
 sys.path[:0] = [str(HERE), str(HERE / "tests")]
 
-from railanc import device, profile, race  # noqa: E402
+from railanc import device, pairing, profile, race  # noqa: E402
 from railanc.cli import read_toml  # noqa: E402
 from fake_earbuds import RailSim, real_state_bud, recording_session  # noqa: E402
 
@@ -82,6 +82,8 @@ def run_steps(rail, steps, tmp: Path) -> None:
                           force=st.get("force", False))
         elif do == "status":
             rail.status()
+        elif do == "pairing":
+            pairing.read_memory(rail, b"test")
         elif do == "read_eq":
             rail.read_eq()
         elif do == "preset":
@@ -107,6 +109,10 @@ def conversations() -> dict[str, str]:
                 continue
             if c.get("start") == "real":
                 sim = RailSim(real_state_bud(), real_state_bud())
+            elif c.get("start") == "other-forgot":  # the other earbud lost one of the two pairings
+                sim = RailSim(real_state_bud(), real_state_bud())
+                sim.partner.address = bytes(range(2, 8))
+                sim.partner.link_keys = sim.partner.link_keys[:1]
             elif c.get("start") == "other-flat":  # the 2026-12-29 fault: only the connected earbud has the curve
                 sim = RailSim(real_state_bud(), real_state_bud())
                 curve = device.CustomEq([-12.0] * 5)

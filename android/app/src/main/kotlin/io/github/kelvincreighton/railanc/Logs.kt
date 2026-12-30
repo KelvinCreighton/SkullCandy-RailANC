@@ -45,6 +45,15 @@ class Logs(private val context: Context) {
         }
     }
 
+    /** The pairing diary (PairingLog). Its own file, so it goes back weeks: the newest 200 KB or so. */
+    @Synchronized
+    fun pairing(text: String) {
+        File(dir, "pairing.txt").apply {
+            if (length() > 400_000) writeText("(older lines dropped)\n" + readText().takeLast(200_000).substringAfter("\n"))
+            appendText("${clock.format(Date())} $text\n")
+        }
+    }
+
     /** One text file with the device facts and the newest sessions, for sharing. */
     fun bundle(): File {
         val out = File(context.cacheDir, "share").apply { mkdirs() }.let { File(it, "railanc-log.txt") }
@@ -53,6 +62,7 @@ class Logs(private val context: Context) {
         sb.append("RailANC ${pi.versionName} (${pi.longVersionCode}) on Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ")
             .append("${Build.MANUFACTURER} ${Build.MODEL}\nwritten ${clock.format(Date())}\n\n")
         sb.append("== profile\n").append(context.rail.store.profileText()).append("\n")
+        File(dir, "pairing.txt").takeIf { it.exists() }?.let { sb.append("== pairing\n").append(it.readText().takeLast(100_000)).append("\n") }
         File(dir, "app-notes.txt").takeIf { it.exists() }?.let { sb.append("== notes\n").append(it.readText().takeLast(20_000)).append("\n") }
         dir.listFiles { f -> f.name.endsWith(".log") }?.sortedBy { it.name }?.takeLast(15)?.forEach {
             sb.append(it.readText()).append("\n")

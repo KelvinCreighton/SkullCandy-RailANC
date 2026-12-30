@@ -32,6 +32,9 @@ object Race {
     const val PEQ_REALTIME = 0x0E03
     const val ANC = 0x0E06
     const val PEQ_SYNC_UI = 0x0E2B
+    const val LINK_KEYS = 0x0CC0
+    const val BD_ADDRESS = 0x0CD5
+    const val BUILD_VERSION = 0x1E08
     const val FIRMWARE = 0x1C07
     const val SKU_READ = 0x0043
     const val SERIAL_READ = 0x0041
@@ -69,7 +72,11 @@ object Race {
         0x0900 to "mmi_set", 0x0901 to "mmi_get", 0x09FD to "peq_save_status", 0x0A00 to "nv_read", 0x0A01 to "nv_write",
         0x0CD4 to "agent_channel", 0x0CD6 to "battery", 0x0D00 to "relay_dst", 0x0D01 to "relay", 0x0E03 to "peq_realtime",
         0x0E06 to "anc", 0x0E2B to "peq_sync_ui", 0x1C07 to "firmware", 0x2C82 to "config_set", 0x2C83 to "config_get",
+        LINK_KEYS to "link_keys", BD_ADDRESS to "bd_address", BUILD_VERSION to "build_version",
     )
+
+    /** Their answers hold pairing secrets or addresses: never logged. */
+    val PRIVATE: Set<Int> = setOf(LINK_KEYS, BD_ADDRESS)
     val TYPE_NAMES: Map<Int, String> = mapOf(0x5A to "cmd", 0x5B to "rsp", 0x5C to "cmd-nr", 0x5D to "ind")
 
     fun nvRead(key: Int, length: Int = PEQ_READ_LENGTH): Packet = Packet(NV_READ, le16(key) + le16(length))
@@ -142,10 +149,20 @@ class Packet(val id: Int, val payload: ByteArray = ByteArray(0), val type: Int =
             return p.copyOfRange(minOf(1, p.size), p.size)
         }
 
+    /** Whether this is an answer (direct or relayed) that must not be written down. */
+    val private: Boolean
+        get() = when {
+            type == Race.TYPE_COMMAND || type == Race.TYPE_COMMAND_NO_RESPONSE -> false
+            // also when the inner frame is cut short: look at its id, not at the whole
+            id == Race.RELAY -> payload.size >= 8 && u16(payload, 6) in Race.PRIVATE
+            else -> id in Race.PRIVATE
+        }
+
     /** "[cmd nv_read] 05 5A ...": the same text as the Python version, so logs from both read alike. */
     fun describe(): String {
         val name = Race.NAMES[id] ?: "0x%04X".format(id)
         val t = Race.TYPE_NAMES[type] ?: "0x%x".format(type)
+        if (private) return "[$t $name] (private answer, ${payload.size} bytes, not logged)"
         return "[$t $name] ${bytes().hex()}"
     }
 
