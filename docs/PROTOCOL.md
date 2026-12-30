@@ -165,9 +165,11 @@ pairing keys, as it does its EQ, and one copy goes stale; the host then fails wh
 
 | What | Frame | Status |
 |---|---|---|
-| Pairing keys held | `05 5A 02 00 C0 0C` -> `<status> <count> <?>`, then per device 6 bytes address + 16 bytes key, 23 bytes apart | from race-toolkit; "does not work on many devices"; untried on the Rail ANC |
-| Own address | `05 5A 02 00 D5 0C` -> `<status> <role> <address x6>` | from race-toolkit; untried |
-| Firmware build | `05 5A 02 00 08 1E` -> text | from race-toolkit; untried |
+| Pairing keys held | `05 5A 02 00 C0 0C` -> `<status> <count> <?>`, then per device 6 bytes address + 16 bytes key, 23 bytes apart | from race-toolkit; **refused by the Rail ANC** (status FF, both earbuds, 2026-12-30) |
+| Own address | `05 5A 02 00 D5 0C` -> `<status> <role> <address x6>` | from race-toolkit; **refused** likewise |
+| Firmware build | `05 5A 02 00 08 1E` -> text, zero-padded fields | works; both earbuds say `AB1562E_SDK_V3.0.1`, `2021/07/14 13:15:03` |
+
+So the theory can't be checked by reading the keys; what is left is the hosts' own events.
 
 Each is also relayed to the other earbud. The answers to the first two are secrets or addresses: `describe()` hides
 them, and only salted fingerprints are kept. Never add a recording of them to `spec/`.

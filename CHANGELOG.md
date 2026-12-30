@@ -5,6 +5,11 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [protocol] First pairing check on the real earbuds: both refuse to list their pairing keys and address (status FF).
+  The firmware text's fields are now kept apart.
+- [android] 0.1.4: Fixed: the pairing diary's wait after a connect held back Android's next Bluetooth messages by up
+  to 8 seconds, so disconnects and encryption were noticed late.
+- [linux] 0.1.3: the firmware text above.
 - [protocol] A pairing check, to find out why the earbuds need pairing again: both earbuds are asked which pairing
   keys they hold (0CC0), their address (0CD5) and firmware (1E08). Keys and addresses are never logged, only salted
   fingerprints. Read-only. Not yet tried on the real earbuds.

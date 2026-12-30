@@ -8,8 +8,8 @@
 // with a random salt that stays on this phone), enough to see "same key" or "different key". The frames that carry
 // them are hidden from the session logs (Packet.describe).
 //
-// The three reads come from Airoha research (github.com/auracast-research/race-toolkit) and had not been tried on
-// the Rail ANC when this was written: every outcome, refusals included, is reported and none is an error.
+// The three reads come from Airoha research (github.com/auracast-research/race-toolkit). The Rail ANC refuses keys
+// and address (status 255) and answers the firmware one, seen 2026-12-30: every outcome, refusals included, is reported and none is an error.
 package io.github.kelvincreighton.railanc.core
 
 import javax.crypto.Mac
@@ -87,7 +87,7 @@ object Pairing {
         }
         val v = ask(Race.BUILD_VERSION)
         val firmware = v?.let { p ->
-            p.payload.filter { it in 32..126 }.map { it.toInt().toChar() }.joinToString("").trim().ifEmpty { "status ${p.status}" }
+            p.payload.map { if (it in 32..126) it.toInt().toChar() else ' ' }.joinToString("").trim().replace(Regex(" +"), " ").ifEmpty { "status ${p.status}" }
         } ?: "?"
         val (keys, note) = parseKeys(ask(Race.LINK_KEYS), salt)
         return BudMemory(keys, note, role, ident, firmware)

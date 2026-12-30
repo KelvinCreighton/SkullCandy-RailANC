@@ -7,8 +7,8 @@ The keys themselves are secrets: they are never logged, printed or stored. Each 
 (HMAC with a random salt that stays on this computer), enough to see "same key" or "different key". The frames
 that carry them are hidden from the session logs (race.Packet.describe).
 
-The three reads come from Airoha research (github.com/auracast-research/race-toolkit) and had not been tried on
-the Rail ANC when this was written: every outcome, refusals included, is reported and none is an error.
+The three reads come from Airoha research (github.com/auracast-research/race-toolkit) and need not work:
+the Rail ANC refuses keys and address (status 255) and answers the firmware one, seen 2026-12-30. Every outcome, refusals included, is reported and none is an error.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def _read(rail: RailAnc, salt: bytes, dst: bytes | None) -> BudMemory:
         m.ident = fingerprint(salt, a.payload[2:8])
     v = ask(race.BUILD_VERSION)
     if v is not None:
-        text = "".join(chr(b) for b in v.payload if 32 <= b < 127).strip()
+        text = " ".join("".join(chr(b) if 32 <= b < 127 else " " for b in v.payload).split())
         m.firmware = text or f"status {v.status}"
     m.keys, m.keys_note = parse_keys(ask(race.LINK_KEYS), salt)
     return m

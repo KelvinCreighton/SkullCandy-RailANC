@@ -20,15 +20,11 @@ class ConnectReceiver : BroadcastReceiver() {
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
                 app.earbuds.onConnected()
-                // stay a moment: encryption and pairing changes come just after the connect
-                val pending = goAsync()
+                // Encryption and pairing changes come just after the connect. Not with goAsync(): while a receiver is
+                // unfinished Android holds back the app's next broadcasts, so a disconnect would arrive seconds late.
                 app.scope.launch {
-                    try {
-                        delay(8000)
-                        PairingLog.snapshot(context, "8 s after connecting", always = true)
-                    } finally {
-                        pending.finish()
-                    }
+                    delay(5000)
+                    PairingLog.snapshot(app, "5 s after connecting", always = true)
                 }
                 if (!app.store.autoApply.value) return
                 if (!CompanionLink.isLinked(context, device.address)) {
