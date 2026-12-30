@@ -464,6 +464,38 @@ class RailAnc:
         self._ok(self.s.request(race.mmi_get(race.MMI_PEQ)), "the EQ read-back")
         return True
 
+    def holds_custom(self, curve: CustomEq, relayed: bool = False) -> bool:
+        """Whether one earbud (relayed: the other one) has exactly this curve stored: the bands, the filter
+        coefficients it plays with, and the custom entry in its EQ list. Each earbud keeps its own copy, and
+        the copies can differ (one earbud louder than the other, 2026-12-29)."""
+        self.read_chip()
+        curve.chip = self.family or "AB1562"
+        coef_key = self.keys[2] + race.PEQ_CUSTOM_OFFSET
+        path = self.read_path(0, relayed=relayed)
+        if not any(r.custom and r.offset == 0 for r in path.records):
+            return False
+        n = 5 + 18 * len(EQ_BANDS_HZ)
+        ui, want = self.nv_read(race.PEQ_UI_DATA, relayed=relayed), curve.ui_data()
+        # on/off and gain of each band (the app rounds the bandwidth field differently, so not every byte)
+        if len(ui) < n or any(ui[at] != want[at] or ui[at + 6:at + 10] != want[at + 6:at + 10] for at in range(5, n, 18)):
+            return False
+        return self.nv_read(coef_key, relayed=relayed) == curve.realtime()
+
+    def other_holds_custom(self, curve: CustomEq) -> bool | None:
+        """holds_custom for the other earbud; None when only one earbud is in use."""
+        if self.read_partner() is None:
+            return None
+        # its running EQ group, for the log only: not verified on hardware, so nothing depends on the answer
+        self.s.request_relayed(self.partner, race.mmi_get(race.MMI_PEQ), timeout=1.0)
+        return self.holds_custom(curve, relayed=True)
+
+    def rewrite_custom_eq(self, curve: CustomEq) -> None:
+        """Write a curve the connected earbud already has. A neighbouring curve (1 dB nearer flat) goes first, so
+        the earbuds see a change: moving the EQ and moving it back is what cured a mismatch on the real ones."""
+        near = [g + 1 if g < 0 else g - 1 for g in curve.gains]
+        self.write_custom_eq(CustomEq(near, curve.master_db))
+        self.write_custom_eq(curve)
+
     def _both(self, packet: race.Packet, what: str) -> None:
         """Write to the other earbud (relayed) first, then the connected one, as Airoha's SDK does."""
         self._ok(self.s.request_relayed(self._need_partner(), packet), f"{what} (other earbud)")

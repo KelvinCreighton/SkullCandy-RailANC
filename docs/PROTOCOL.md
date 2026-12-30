@@ -146,3 +146,13 @@ backup of every key it touches first (`railanc restore`).
 | Buttons write, whole map without a read: `05 5A 23 00 03 00 01` + 4 × 8-byte entries (left), same for right with side `02` | **HW-OK**: response `05 5B 03 00 03 00 00`; the user confirmed every gesture on both earbuds |
 | Noise mode read while in Stay-Aware (entered by triple tap) | `09 00 00` (filter 9, type 0) |
 | Stay-Aware `00 0A 09 00 01` (the values read back) | **HW-FAIL**: status `FF`, same as PairFree's `04 04`. The Rail ANC needs another command for Stay-Aware, probably one of Airoha's passthrough commands. A phone capture of the app switching to Stay-Aware would settle it. Not needed by the user, so it's left unsupported |
+
+## 10. EQ mismatch between the earbuds, 2026-12-29 (phone log)
+
+| Observation | Status |
+|---|---|
+| The connected earbud held and ran custom -12 while the other one was audibly louder without it. EQ copies are per earbud and can differ. How they came apart is unknown | seen by the user; the other earbud's memory was not read |
+| Re-selecting the custom group (`00 09 00 00 04`) while the connected earbud holds the curve does not reveal or repair this | HW log |
+| Changing the curve in the Skullcandy app and changing it back repaired it | HW-OK |
+| The app stores the 250 Hz bandwidth as `50 6B` (rounded down), railanc as `51 6B`. Compare bands and gains, not every byte | HW log |
+| Running-group read relayed to the other earbud (`01 09 00 00` inside `01 0D`) | INFERRED. Sent for the log only; its answer isn't used |

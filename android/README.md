@@ -12,7 +12,10 @@ Android 13 or newer. Made for and tested on a Pixel 8a with GrapheneOS.
 1. **Earbuds**: connected or not, the battery of each earbud (and of the case, when it reports), and
    the result of the last apply, with **Retry** if it failed. **Busy** means another app (almost always
    the Skullcandy app) is holding the earbuds' control channel.
-2. **Apply my settings**: the **Whenever the earbuds connect** switch, and **Apply now**.
+2. **Apply my settings**: the **Whenever the earbuds connect** switch, **Apply now**, and **Force
+   re-apply**, which rewrites a custom EQ on both earbuds even if it looks right (use it if one earbud
+   sounds different). If Android drops the link auto-apply needs (re-pairing the earbuds does that),
+   a warning and **Link again** appear here.
 3. **Sound (EQ)**: Music, Bass, Podcast or Custom, with five sliders (60 Hz to 12 kHz, -12 to +12 dB)
    and **Flat**.
 4. **Touch controls**: single, double and triple tap and press-and-hold, for each earbud.

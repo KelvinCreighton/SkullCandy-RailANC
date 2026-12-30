@@ -5,6 +5,12 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [protocol] Fixed: one earbud could keep a different EQ (and be louder) while every apply said "already in
+  place", because only the connected earbud was read. Both earbuds' EQ is now checked before and after
+  (bands and filter coefficients), and rewritten if either is wrong. Not yet tried on the real earbuds.
+- [linux] 0.1.1: `railanc apply --force`; `apply` now fails (and `watch` retries) when something wasn't applied.
+- [android] 0.1.2: **Force re-apply**; a warning, a notification and **Link again** when Android has dropped the
+  companion link; a failed apply says what failed.
 - [repo] Reorganised into `docs/`, `spec/` (shared profiles and test vectors), `linux/` and `android/`.
 - [protocol] Shared test vectors: 7 conversations recorded from the real earbuds, 5 simulated ones
   (a full profile apply, a re-apply, a preset, a re-select, a status read), and single frames.

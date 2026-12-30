@@ -5,11 +5,13 @@ applies it in the same order (android/core/src/main/kotlin/.../Profile.kt), so b
 frames; spec/vectors/conversations/sim-apply-*.txt holds the expected conversations.
 
 Order of an apply:
-  1. EQ: nothing if the earbuds already run this curve; else re-select the stored curve if it is
-     still there; else back up the EQ memory and write the curve. A preset is simply selected.
+  1. EQ: both earbuds are checked, because each keeps its own copy. Nothing is sent if both hold this
+     curve and it is running; it is re-selected if both hold it; else the EQ memory is backed up, the
+     curve is written to both and checked again. force always writes. A preset is simply selected.
   2. Noise mode, if the profile names one (strength is never sent: not verified on hardware).
   3. Buttons: one whole-map write per earbud side named in the profile.
-A failed button write is reported and the other side is still tried; an EQ failure stops the apply.
+A failed button write, or an other earbud whose EQ can't be checked, is reported and the rest is still
+tried; an EQ write failure stops the apply.
 """
 
 from __future__ import annotations
@@ -55,12 +57,49 @@ def buttons_by_side(prof: dict) -> dict[str, dict[str, str]]:
     return out
 
 
-def same_gains(a, b) -> bool:
-    return bool(a) and len(a) == len(b) and all(abs(x - y) < 0.05 for x, y in zip(a, b))
+def _apply_custom(rail: RailAnc, curve: CustomEq, backup_dir: Path | None, say: Callable[[str], None], force: bool) -> bool:
+    current = rail.read_eq()
+    here = rail.holds_custom(curve)
+    ok = True
+    other: bool | None = None  # None: only one earbud in use, or it could not be read
+    checked = "only one earbud in use"
+    try:
+        other = rail.other_holds_custom(curve)
+        if other is not None:
+            checked = "both earbuds checked"
+    except RailError as e:
+        ok = False
+        checked = "other earbud not checked"
+        say(f"Equalizer: checking the other earbud failed: {e}")
+    if here and other is not False and not force:
+        if current.get("mode") == "custom":
+            say(f"Equalizer: custom curve already in place ({checked})")
+            return ok
+        if rail.select_stored_custom(curve.gains):
+            say(f"Equalizer: custom curve re-selected ({checked})")
+            return ok
+    if here and other is False:
+        say("Equalizer: the other earbud has a different curve")
+    if backup_dir is not None:
+        backup = rail.backup_eq(backup_dir)
+        say(f"Equalizer: writing custom curve to both earbuds (backup: {backup.name})")
+    else:
+        say("Equalizer: writing custom curve to both earbuds")
+    if here:
+        rail.rewrite_custom_eq(curve)
+    else:
+        rail.write_custom_eq(curve)
+    if not rail.holds_custom(curve) or rail.other_holds_custom(curve) is not True:
+        say("Equalizer: failed: the earbuds don't both hold the curve after writing it")
+        return False
+    say("Equalizer: checked, both earbuds hold the curve")
+    return True
 
 
-def apply(rail: RailAnc, prof: dict, backup_dir: Path | None = None, say: Callable[[str], None] = print) -> bool:
-    """Send a profile to the earbuds. Returns True when everything was accepted."""
+def apply(rail: RailAnc, prof: dict, backup_dir: Path | None = None, say: Callable[[str], None] = print,
+          force: bool = False) -> bool:
+    """Send a profile to the earbuds. Returns True when everything was accepted. force writes a custom EQ
+    even when both earbuds already report it."""
     problems = check(prof)
     if problems:
         raise RailError("the profile has problems: " + "; ".join(problems))
@@ -68,18 +107,7 @@ def apply(rail: RailAnc, prof: dict, backup_dir: Path | None = None, say: Callab
     eq = prof.get("eq", {})
     if eq.get("mode") == "custom":
         curve = CustomEq([float(g) for g in eq["gains"]], float(eq.get("master", 0.0)))
-        current = rail.read_eq()
-        if current.get("mode") == "custom" and same_gains(current.get("gains"), curve.gains):
-            say("Equalizer: custom curve already in place")
-        elif rail.select_stored_custom(curve.gains):
-            say("Equalizer: custom curve re-selected (it was still stored)")
-        else:
-            if backup_dir is not None:
-                backup = rail.backup_eq(backup_dir)
-                say(f"Equalizer: writing custom curve (backup: {backup.name})")
-            else:
-                say("Equalizer: writing custom curve")
-            rail.write_custom_eq(curve)
+        ok = _apply_custom(rail, curve, backup_dir, say, force)
     elif eq.get("mode") in EQ_PRESETS:
         say(f"Equalizer: {eq['mode']}")
         rail.select_preset(eq["mode"])

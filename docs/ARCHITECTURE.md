@@ -62,9 +62,10 @@ from the background. With Bluetooth off, nothing ever runs.
 
 Both versions apply a profile the same way (`profile.py` / `Profile.kt`):
 
-1. **EQ.** If the earbuds already run this custom curve, nothing is sent. If the curve is
-   still stored but not selected, it is re-selected. Otherwise the EQ memory is backed up and
-   the curve is written to both earbuds. A preset is just selected.
+1. **EQ.** Each earbud keeps its own copy, so both are read (bands, filter coefficients, EQ
+   list). If both hold this custom curve and it is running, nothing is written. If it is stored
+   on both but not selected, it is re-selected. Otherwise the EQ memory is backed up, the curve is
+   written to both and checked again. *Force* always writes. A preset is just selected.
 2. **Noise mode**, if the profile names one.
 3. **Buttons**, one whole-map write per earbud. The earbuds can't report their buttons, so
    these are always written.

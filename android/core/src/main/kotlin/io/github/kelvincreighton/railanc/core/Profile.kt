@@ -2,11 +2,13 @@
 // Mirrors linux/railanc/profile.py: same file format (spec/profiles/*.toml), same checks, same order.
 //
 // Order of an apply:
-//   1. EQ: nothing if the earbuds already run this curve; else re-select the stored curve if it is still
-//      there; else back up the EQ memory and write the curve. A preset is simply selected.
+//   1. EQ: both earbuds are checked, because each keeps its own copy. Nothing is sent if both hold this
+//      curve and it is running; it is re-selected if both hold it; else the EQ memory is backed up, the
+//      curve is written to both and checked again. force always writes. A preset is simply selected.
 //   2. Noise mode, if the profile names one (strength is never sent: not verified on hardware).
 //   3. Buttons: one whole-map write per earbud side named in the profile.
-// A failed button write is reported and the other side is still tried; an EQ failure stops the apply.
+// A failed button write, or an other earbud whose EQ can't be checked, is reported and the rest is still
+// tried; an EQ write failure stops the apply.
 package io.github.kelvincreighton.railanc.core
 
 import kotlin.math.abs
@@ -155,34 +157,61 @@ data class Profile(
     }
 }
 
-fun sameGains(a: List<Double>?, b: List<Double>): Boolean =
-    !a.isNullOrEmpty() && a.size == b.size && a.zip(b).all { (x, y) -> abs(x - y) < 0.05 }
+private fun applyCustom(rail: RailAnc, curve: CustomEq, backup: ((EqBackup) -> String)?, say: (String) -> Unit, force: Boolean): Boolean {
+    val current = rail.readEq()
+    val here = rail.holdsCustom(curve)
+    var ok = true
+    var other: Boolean? = null // null: only one earbud in use, or it could not be read
+    var checked = "only one earbud in use"
+    try {
+        other = rail.otherHoldsCustom(curve)
+        if (other != null) checked = "both earbuds checked"
+    } catch (e: RailException) {
+        ok = false
+        checked = "other earbud not checked"
+        say("Equalizer: checking the other earbud failed: ${e.message}")
+    }
+    if (here && other != false && !force) {
+        if (current.mode == "custom") {
+            say("Equalizer: custom curve already in place ($checked)")
+            return ok
+        }
+        if (rail.selectStoredCustom(curve.gains)) {
+            say("Equalizer: custom curve re-selected ($checked)")
+            return ok
+        }
+    }
+    if (here && other == false) say("Equalizer: the other earbud has a different curve")
+    if (backup != null) {
+        val name = backup(rail.backupEq(java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' ')))
+        say("Equalizer: writing custom curve to both earbuds (backup: $name)")
+    } else {
+        say("Equalizer: writing custom curve to both earbuds")
+    }
+    if (here) rail.rewriteCustomEq(curve) else rail.writeCustomEq(curve)
+    if (!rail.holdsCustom(curve) || rail.otherHoldsCustom(curve) != true) {
+        say("Equalizer: failed: the earbuds don't both hold the curve after writing it")
+        return false
+    }
+    say("Equalizer: checked, both earbuds hold the curve")
+    return true
+}
 
 /**
  * Send a profile to the earbuds. Returns true when everything was accepted.
  * [backup], when given, receives the EQ memory before a custom curve is written and returns a name for it.
+ * [force] writes a custom EQ even when both earbuds already report it.
  */
-fun applyProfile(rail: RailAnc, prof: Profile, backup: ((EqBackup) -> String)? = null, say: (String) -> Unit = {}): Boolean {
+fun applyProfile(
+    rail: RailAnc, prof: Profile, backup: ((EqBackup) -> String)? = null, force: Boolean = false, say: (String) -> Unit = {},
+): Boolean {
     val problems = prof.check()
     if (problems.isNotEmpty()) throw RailException("the profile has problems: " + problems.joinToString("; "))
     var ok = true
     when (prof.eqMode) {
         "custom" -> {
             val curve = CustomEq(prof.gains, prof.master)
-            val current = rail.readEq()
-            if (current.mode == "custom" && sameGains(current.gains, curve.gains)) {
-                say("Equalizer: custom curve already in place")
-            } else if (rail.selectStoredCustom(curve.gains)) {
-                say("Equalizer: custom curve re-selected (it was still stored)")
-            } else {
-                if (backup != null) {
-                    val name = backup(rail.backupEq(java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' ')))
-                    say("Equalizer: writing custom curve (backup: $name)")
-                } else {
-                    say("Equalizer: writing custom curve")
-                }
-                rail.writeCustomEq(curve)
-            }
+            ok = applyCustom(rail, curve, backup, say, force)
         }
         null -> {}
         else -> {

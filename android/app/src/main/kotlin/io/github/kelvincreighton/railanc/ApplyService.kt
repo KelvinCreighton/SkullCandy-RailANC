@@ -44,6 +44,7 @@ class ApplyService : Service() {
         private const val EXTRA_TRIGGER = "trigger"
         private const val NOTIFY_APPLYING = 1
         private const val NOTIFY_PROBLEM = 2
+        private const val NOTIFY_UNLINKED = 3
 
         /** Starts an apply. Returns false when Android doesn't allow a start from the background right now. */
         fun start(context: Context, trigger: String): Boolean = try {
@@ -57,6 +58,25 @@ class ApplyService : Service() {
         private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
+
+        /** Auto-apply is on but Android dropped the companion link (forgetting or re-pairing the earbuds does that). */
+        fun notifyUnlinked(context: Context) {
+            val text = "Android no longer links RailANC to the earbuds, so your settings aren't sent. Tap, then choose Link again."
+            context.getSystemService(NotificationManager::class.java).notify(
+                NOTIFY_UNLINKED,
+                Notification.Builder(context, RailApp.CHANNEL_PROBLEMS)
+                    .setSmallIcon(R.drawable.ic_earbuds)
+                    .setContentTitle("Auto-apply has stopped working")
+                    .setContentText(text)
+                    .setStyle(Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(openApp(context))
+                    .setOnlyAlertOnce(true)
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+
+        fun clearUnlinked(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTIFY_UNLINKED)
 
         private fun progress(context: Context): Notification =
             Notification.Builder(context, RailApp.CHANNEL_APPLY)

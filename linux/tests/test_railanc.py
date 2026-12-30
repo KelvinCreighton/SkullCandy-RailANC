@@ -304,6 +304,79 @@ class StoredCustom(unittest.TestCase):
         self.assertFalse(rail.select_stored_custom([0, 0, 0, 0, 0]))
 
 
+class BothEarbuds(unittest.TestCase):
+    """Regression (2026-12-29): the left earbud had the custom EQ, the right one didn't and was louder, and
+    every apply said 'already in place' because only the connected earbud was read."""
+
+    CURVE = [-12.0] * 5
+    PROFILE = {"eq": {"mode": "custom", "gains": CURVE}}
+
+    def earbuds(self, agent, partner):
+        from fake_earbuds import real_state_bud
+        sess = FakeSession()
+        sess.agent, sess.partner = real_state_bud(), real_state_bud()
+        for bud, has in ((sess.agent, agent), (sess.partner, partner)):
+            if has:
+                c = device.CustomEq(self.CURVE)
+                bud.nv[race.PEQ_UI_DATA], bud.nv[F260 + race.PEQ_CUSTOM_OFFSET] = c.ui_data(), c.realtime()
+        return sess
+
+    def apply(self, sess, **kw):
+        from railanc import profile
+        lines = []
+        for b in (sess.agent, sess.partner):
+            if b:
+                b.log.clear()
+        ok = profile.apply(device.RailAnc(sess), self.PROFILE, say=lines.append, **kw)
+        return ok, lines, sum(p.id == race.NV_WRITE for p in sess.agent.log)
+
+    def assert_both(self, sess):
+        want = device.CustomEq(self.CURVE).realtime()
+        for b in (sess.agent, sess.partner):
+            self.assertEqual(want, b.nv[F260 + race.PEQ_CUSTOM_OFFSET])
+
+    def test_either_earbud_wrong_is_repaired(self):
+        for agent, partner in ((True, False), (False, True), (False, False)):
+            sess = self.earbuds(agent, partner)
+            ok, _, writes = self.apply(sess)
+            self.assertTrue(ok)
+            self.assertGreater(writes, 0)
+            self.assert_both(sess)
+
+    def test_wrong_coefficients_behind_right_bands_are_repaired(self):
+        sess = self.earbuds(True, True)
+        sess.partner.nv[F260 + race.PEQ_CUSTOM_OFFSET] = device.CustomEq([0.0] * 5).realtime()
+        self.assertTrue(self.apply(sess)[0])
+        self.assert_both(sess)
+
+    def test_repairs_a_mismatch_hidden_by_a_preset(self):
+        sess = self.earbuds(True, False)
+        sess.agent.group = 1
+        self.assertTrue(self.apply(sess)[0])
+        self.assert_both(sess)
+        self.assertEqual(4, sess.agent.group)
+
+    def test_no_write_when_both_match_unless_forced(self):
+        sess = self.earbuds(True, True)
+        self.assertEqual(0, self.apply(sess)[2])
+        self.assertGreater(self.apply(sess, force=True)[2], 0)
+        self.assert_both(sess)
+
+    def test_one_earbud_in_use_is_not_a_failure(self):
+        sess = self.earbuds(True, True)
+        sess.partner = None
+        ok, lines, writes = self.apply(sess)
+        self.assertEqual((True, 0), (ok, writes))
+        self.assertIn("only one earbud", lines[-1])
+
+    def test_unreadable_other_earbud_is_reported(self):
+        sess = self.earbuds(True, True)
+        sess.request_relayed = lambda *a, **k: None
+        ok, lines, writes = self.apply(sess)
+        self.assertEqual((False, 0), (ok, writes))
+        self.assertIn("failed", lines[0])
+
+
 class OpenOnce(unittest.TestCase):
     """Regression (first hardware run, 2026-12-12): open_session opened RFCOMM, then 'with' opened it
     a second time, and the earbuds answered EBUSY."""
@@ -429,7 +502,8 @@ class SharedConversations(unittest.TestCase):
                             got = {"ok": False}
                     elif do == "apply":
                         prof = read_toml(SPEC / "profiles" / st["profile"])
-                        got = {"ok": profile.apply(rail, prof, Path(tmp), say=lambda s: None)}
+                        got = {"ok": profile.apply(rail, prof, Path(tmp), say=lambda s: None,
+                                                   force=st.get("force", False))}
                     else:
                         self.fail(f"unknown step {do}")
                     self.check(c["file"], got, want)

@@ -78,7 +78,8 @@ def run_steps(rail, steps, tmp: Path) -> None:
     for st in steps:
         do = st["do"]
         if do == "apply":
-            profile.apply(rail, read_toml(SPEC / "profiles" / st["profile"]), tmp, say=lambda s: None)
+            profile.apply(rail, read_toml(SPEC / "profiles" / st["profile"]), tmp, say=lambda s: None,
+                          force=st.get("force", False))
         elif do == "status":
             rail.status()
         elif do == "read_eq":
@@ -106,6 +107,11 @@ def conversations() -> dict[str, str]:
                 continue
             if c.get("start") == "real":
                 sim = RailSim(real_state_bud(), real_state_bud())
+            elif c.get("start") == "other-flat":  # the 2026-12-29 fault: only the connected earbud has the curve
+                sim = RailSim(real_state_bud(), real_state_bud())
+                curve = device.CustomEq([-12.0] * 5)
+                sim.agent.nv[race.PEQ_UI_DATA] = curve.ui_data()
+                sim.agent.nv[race.PEQ_COEF_BASE + race.PEQ_CUSTOM_OFFSET] = curve.realtime()
             else:
                 prev = sims[c["continues"]]
                 sim = RailSim(prev.agent, prev.partner)  # a new connection: the greeting comes again

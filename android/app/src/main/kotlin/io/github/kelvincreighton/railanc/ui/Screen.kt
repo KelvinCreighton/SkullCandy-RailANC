@@ -78,6 +78,7 @@ interface Actions {
     fun chooseDevice()
     fun setAutoApply(on: Boolean)
     fun applyNow()
+    fun forceApply()
     fun changeProfile(p: Profile, part: Profile)
     fun startWith(p: Profile)
     fun setNoise(mode: String)
@@ -147,7 +148,7 @@ fun EarbudsCard(st: EarbudsState, last: LastResult?, a: Actions) {
 }
 
 @Composable
-fun AutoApplyCard(autoApply: Boolean, busy: Boolean, hasProfile: Boolean, a: Actions) {
+fun AutoApplyCard(autoApply: Boolean, linked: Boolean, busy: Boolean, hasProfile: Boolean, a: Actions) {
     Section("Apply my settings") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -159,7 +160,21 @@ fun AutoApplyCard(autoApply: Boolean, busy: Boolean, hasProfile: Boolean, a: Act
             }
             Switch(checked = autoApply, onCheckedChange = a::setAutoApply, enabled = hasProfile)
         }
+        if (autoApply && !linked) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Not working: Android no longer links RailANC to the earbuds.",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = { a.setAutoApply(true) }) { Text("Link again") }
+            }
+        }
         Button(onClick = a::applyNow, enabled = !busy && hasProfile, modifier = Modifier.fillMaxWidth()) { Text("Apply now") }
+        OutlinedButton(onClick = a::forceApply, enabled = !busy && hasProfile, modifier = Modifier.fillMaxWidth()) { Text("Force re-apply") }
+        Text(
+            "Use Force re-apply if one earbud sounds different: it rewrites a custom EQ on both, even if it looks right.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -348,6 +363,7 @@ fun Screen(
     st: EarbudsState,
     last: LastResult?,
     autoApply: Boolean,
+    linked: Boolean,
     profile: Profile?,
     builtIns: List<String>,
     loadBuiltIn: (String) -> Profile,
@@ -371,7 +387,7 @@ fun Screen(
             }
             StartCard(builtIns, current, a::startWith, loadBuiltIn, factory)
         } else {
-            AutoApplyCard(autoApply, st.working != null, true, a)
+            AutoApplyCard(autoApply, linked, st.working != null, true, a)
             SoundCard(profile, a)
             ControlsCard(profile, a)
         }

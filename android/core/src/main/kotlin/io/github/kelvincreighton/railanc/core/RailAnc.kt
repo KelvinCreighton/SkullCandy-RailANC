@@ -444,6 +444,43 @@ class RailAnc(val s: Session) {
         return true
     }
 
+    /**
+     * Whether one earbud ([relayed]: the other one) has exactly this curve stored: the bands, the filter
+     * coefficients it plays with, and the custom entry in its EQ list. Each earbud keeps its own copy, and the
+     * copies can differ (one earbud louder than the other, 2026-12-29).
+     */
+    fun holdsCustom(curve: CustomEq, relayed: Boolean = false): Boolean {
+        readChip()
+        curve.chip = family ?: "AB1562"
+        val coefKey = keys.third + Race.PEQ_CUSTOM_OFFSET
+        val path = readPath(0, relayed)
+        if (path.records.none { it.custom && it.offset == 0 }) return false
+        val n = 5 + 18 * Rail.EQ_BANDS_HZ.size
+        val ui = nvRead(Race.PEQ_UI_DATA, relayed = relayed)
+        val want = curve.uiData()
+        // on/off and gain of each band (the app rounds the bandwidth field differently, so not every byte)
+        if (ui.size < n) return false
+        for (at in 5 until n step 18) if (ui[at] != want[at] || i32(ui, at + 6) != i32(want, at + 6)) return false
+        return nvRead(coefKey, relayed = relayed).contentEquals(curve.realtime())
+    }
+
+    /** [holdsCustom] for the other earbud; null when only one earbud is in use. */
+    fun otherHoldsCustom(curve: CustomEq): Boolean? {
+        val dst = readPartner() ?: return null
+        // its running EQ group, for the log only: not verified on hardware, so nothing depends on the answer
+        s.requestRelayed(dst, Race.mmiGet(Race.MMI_PEQ), timeoutMs = 1000)
+        return holdsCustom(curve, relayed = true)
+    }
+
+    /**
+     * Write a curve the connected earbud already has. A neighbouring curve (1 dB nearer flat) goes first, so the
+     * earbuds see a change: moving the EQ and moving it back is what cured a mismatch on the real ones.
+     */
+    fun rewriteCustomEq(curve: CustomEq) {
+        writeCustomEq(CustomEq(curve.gains.map { if (it < 0) it + 1 else it - 1 }, curve.masterDb))
+        writeCustomEq(curve)
+    }
+
     /** Write to the other earbud (relayed) first, then the connected one, as Airoha's SDK does. */
     private fun both(packet: Packet, what: String) {
         ok(s.requestRelayed(needPartner(), packet), "$what (other earbud)")

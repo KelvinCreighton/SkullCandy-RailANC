@@ -30,14 +30,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import io.github.kelvincreighton.railanc.ApplyService
 import io.github.kelvincreighton.railanc.Bt
 import io.github.kelvincreighton.railanc.CompanionLink
 import io.github.kelvincreighton.railanc.Store
 import io.github.kelvincreighton.railanc.core.Profile
 import io.github.kelvincreighton.railanc.rail
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /** Whether Android still has the companion link auto-apply needs (re-pairing the earbuds removes it). */
+    private val linked = MutableStateFlow(true)
     private lateinit var permissions: ActivityResultLauncher<Array<String>>
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,11 +64,13 @@ class MainActivity : ComponentActivity() {
                     val st by app.earbuds.state.collectAsState()
                     val last by app.store.last.collectAsState()
                     val autoApply by app.store.autoApply.collectAsState()
+                    val isLinked by linked.collectAsState()
                     val profile by app.store.profile.collectAsState()
                     var showDevices by remember { mutableStateOf(false) }
 
                     val linkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
                         if (r.resultCode == Activity.RESULT_OK) {
+                            checkLink()
                             app.store.setAutoApply(true) // the onLinked callback writes the note
                         } else {
                             toast("Auto-apply needs that permission; it stays off.")
@@ -95,6 +101,7 @@ class MainActivity : ComponentActivity() {
                         override fun retry() { app.scope.launch { app.earbuds.refresh() } }
                         override fun chooseDevice() { showDevices = true }
                         override fun applyNow() { app.scope.launch { app.earbuds.apply("button") } }
+                        override fun forceApply() { app.scope.launch { app.earbuds.apply("force", force = true) } }
                         override fun changeProfile(p: Profile, part: Profile) = app.earbuds.changeProfile(p, part)
                         override fun startWith(p: Profile) = app.store.saveProfile(p)
                         override fun setNoise(mode: String) = app.earbuds.setNoise(mode)
@@ -110,6 +117,7 @@ class MainActivity : ComponentActivity() {
                             }
                             val address = app.store.address ?: return toast("Choose your earbuds first.")
                             if (CompanionLink.isLinked(this@MainActivity, address)) {
+                                checkLink()
                                 app.store.setAutoApply(true)
                                 return
                             }
@@ -117,6 +125,7 @@ class MainActivity : ComponentActivity() {
                                 this@MainActivity, address,
                                 onPrompt = { linkLauncher.launch(IntentSenderRequest.Builder(it).build()) },
                                 onLinked = {
+                                    checkLink()
                                     app.store.setAutoApply(true)
                                     app.logs.note("linked to the earbuds as their companion app; auto-apply on")
                                 },
@@ -127,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
                     androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
                         Screen(
-                            st = st, last = last, autoApply = autoApply, profile = profile,
+                            st = st, last = last, autoApply = autoApply, linked = isLinked, profile = profile,
                             builtIns = app.store.builtInProfiles(), loadBuiltIn = app.store::builtInProfile, factory = Store.FACTORY,
                             version = pi.versionName ?: "",
                             selfCheck = app.earbuds::selfCheckResult,
@@ -144,12 +153,18 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         rail.earbuds.screenVisible = true
+        checkLink()
         rail.scope.launch { rail.earbuds.refresh() }
     }
 
     override fun onStop() {
         rail.earbuds.screenVisible = false
         super.onStop()
+    }
+
+    private fun checkLink() {
+        linked.value = rail.store.address?.let { CompanionLink.isLinked(this, it) } ?: true
+        if (linked.value) ApplyService.clearUnlinked(this)
     }
 
     private fun askPermissions() =

@@ -361,9 +361,9 @@ def cmd_apply(args) -> int:
         raise SystemExit("The profile has problems:\n  " + "\n  ".join(problems))
     sess, _ = open_session(args)
     with sess:
-        profile.apply(make_rail(sess), prof, STATE_DIR / "backups")
-    print("Done.")
-    return 0
+        ok = profile.apply(make_rail(sess), prof, STATE_DIR / "backups", force=getattr(args, "force", False))
+    print("Done." if ok else "Some settings were not applied (see above).")
+    return 0 if ok else 1
 
 
 def _connect_events(address: str, interval: float):
@@ -412,8 +412,10 @@ def cmd_watch(args) -> int:
                 print("  earbuds disconnected again; skipping", flush=True)
                 break
             try:
-                cmd_apply(args)
-                break
+                if cmd_apply(args) == 0:
+                    break
+                print(f"  attempt {attempt} failed", flush=True)
+                time.sleep(5)
             except (BtError, RailError, SystemExit, OSError) as e:
                 print(f"  attempt {attempt} failed: {e}", flush=True)
                 time.sleep(5)
@@ -503,6 +505,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("apply", help="send your saved profile to the earbuds")
     a.add_argument("--profile", default=str(PROFILE_FILE))
+    a.add_argument("--force", action="store_true",
+                   help="rewrite a custom EQ on both earbuds even if it looks right (use it if one earbud sounds different)")
     a.set_defaults(fn=cmd_apply)
 
     w = sub.add_parser("watch", help="apply the profile automatically whenever the earbuds connect")

@@ -41,7 +41,8 @@ railanc buttons left single=volume_down double=play_pause hold=track_back
 1. Set the earbuds the way you like them, either with the commands above or in the phone app.
 2. Run `railanc snapshot`. It reads the settings back from the earbuds and saves them
    to `~/.config/railanc/profile.toml` (see `../spec/profiles/example.toml`).
-3. Whenever the earbuds forget, run `railanc apply`.
+3. Whenever the earbuds forget, run `railanc apply`. If one earbud sounds different from the other,
+   `railanc apply --force` rewrites a custom EQ on both.
 
 To have it happen by itself whenever the earbuds connect:
 

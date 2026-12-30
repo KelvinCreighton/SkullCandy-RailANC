@@ -20,6 +20,7 @@ class ConnectReceiver : BroadcastReceiver() {
                 if (!app.store.autoApply.value) return
                 if (!CompanionLink.isLinked(context, device.address)) {
                     app.logs.note("earbuds connected, but RailANC isn't linked to them as companion app; not applying")
+                    ApplyService.notifyUnlinked(context)
                     return
                 }
                 app.logs.note("earbuds connected; applying")

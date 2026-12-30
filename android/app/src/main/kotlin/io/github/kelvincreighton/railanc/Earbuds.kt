@@ -144,7 +144,7 @@ class Earbuds(private val context: Context, private val store: Store, private va
     }
 
     /** Sends [prof] (all of it, or the part a screen change touched). Returns the result, also saved for the screen/tile. */
-    private suspend fun send(prof: Profile, trigger: String, label: String, working: String): LastResult {
+    private suspend fun send(prof: Profile, trigger: String, label: String, working: String, force: Boolean = false): LastResult {
         val (conn, d) = basics()
         if (conn != null || d == null) {
             val r = LastResult(System.currentTimeMillis(), false, "Not sent: ${describe(conn)}", trigger)
@@ -154,10 +154,11 @@ class Earbuds(private val context: Context, private val store: Store, private va
         val lines = ArrayList<String>()
         return try {
             val ok = withRail(label, working) { rail ->
-                applyProfile(rail, prof, backup = ::saveBackup) { lines.add(it); logs.line("         $it") }
+                applyProfile(rail, prof, backup = ::saveBackup, force = force) { lines.add(it); logs.line("         $it") }
             }
-            _state.update { it.copy(conn = Conn.CONNECTED, problem = if (ok) null else lines.lastOrNull { "failed" in it }) }
-            LastResult(System.currentTimeMillis(), ok, if (ok) "Settings applied" else "Some settings were refused", trigger)
+            val problem = if (ok) null else lines.lastOrNull { "failed" in it }
+            _state.update { it.copy(conn = Conn.CONNECTED, problem = problem) }
+            LastResult(System.currentTimeMillis(), ok, if (ok) "Settings applied" else problem ?: "Some settings were refused", trigger)
         } catch (e: Exception) {
             if (e !is RailException && e !is BtException) throw e
             failed(e, d)
@@ -172,11 +173,11 @@ class Earbuds(private val context: Context, private val store: Store, private va
         else -> "the earbuds aren't connected"
     }
 
-    /** Applies the whole profile. [trigger]: connect, tile, button, retry. */
-    suspend fun apply(trigger: String): LastResult {
+    /** Applies the whole profile. [trigger]: connect, tile, button, force, retry. [force] rewrites the EQ even if it looks right. */
+    suspend fun apply(trigger: String, force: Boolean = false): LastResult {
         val prof = store.profile.value
             ?: return LastResult(System.currentTimeMillis(), false, "Pick your settings in RailANC first", trigger).also { store.setLast(it) }
-        val r = send(prof, trigger, "apply-$trigger", "Applying your settings…")
+        val r = send(prof, trigger, "apply-$trigger", "Applying your settings…", force)
         store.setLast(r)
         if (r.ok && screenVisible) refresh()
         return r
