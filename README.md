@@ -13,21 +13,22 @@ It comes in two versions that speak the same protocol:
 
 No account, no internet, no tracking. The Android app doesn't even have the internet permission.
 
-## What works (tested on real earbuds, 2026-12-12)
+## What works (tested on real earbuds)
 
-The Android app sends byte-for-byte the same commands as the Linux version (checked by the shared
-tests), but it hasn't been tried on the real earbuds yet.
+Both versions have been used with real Rail ANC earbuds: Linux since 2026-12-12, the Android app since
+2026-12-13 (Pixel 8a, GrapheneOS). They send byte-for-byte the same commands, checked by the shared tests.
+"Not confirmed" below means the Android app has it, but we have no record of a test with the earbuds.
 
 | Feature | Linux | Android |
 |---|---|---|
-| Battery (both earbuds; the case when it reports) | works | built, first phone test pending |
-| EQ presets: Music, Bass, Podcast | works | built, first phone test pending |
-| Custom 5-band EQ (60 Hz to 12 kHz, -12 to +12 dB) | works; survives the case | built, first phone test pending |
-| Touch controls (single, double, triple tap and hold, per earbud) | works | built, first phone test pending |
-| Noise cancelling on / off | works | built, first phone test pending |
+| Battery (both earbuds; the case when it reports) | works | works |
+| EQ presets: Music, Bass, Podcast | works | built, not confirmed |
+| Custom 5-band EQ (60 Hz to 12 kHz, -12 to +12 dB) | works; survives the case | works; checked on both earbuds |
+| Touch controls (single, double, triple tap and hold, per earbud) | works | works |
+| Noise cancelling on / off | works | built, not confirmed |
 | Stay-Aware | **not working**: the earbuds refuse the commands tried so far | same |
 | Noise cancelling strength | read only | not shown |
-| Apply your settings on every connect | works (systemd service) | built (companion device), first phone test pending |
+| Apply your settings on every connect | works (systemd service) | works (companion device) |
 | One-tap apply | `railanc apply` | Quick Settings tile |
 
 ## How it works, in one paragraph
