@@ -197,6 +197,17 @@ private fun applyCustom(rail: RailAnc, curve: CustomEq, backup: ((EqBackup) -> S
     return true
 }
 
+private val SIDE_ABSENT = Regex("Buttons (left|right): failed: .*\\(status 254\\)")
+
+/**
+ * Whether an apply fell short only because one earbud is in use, which is no reason to alert anyone. [alone] is
+ * [RailAnc.alone]; the absent earbud's buttons are also refused with status 254. [said] is what applyProfile said.
+ */
+fun onlyOneEarbud(alone: Boolean, said: List<String>): Boolean {
+    val failed = said.filter { "failed" in it }
+    return alone || (failed.size == 1 && SIDE_ABSENT.matches(failed[0]))
+}
+
 /**
  * Send a profile to the earbuds. Returns true when everything was accepted.
  * [backup], when given, receives the EQ memory before a custom curve is written and returns a name for it.

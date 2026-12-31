@@ -63,7 +63,8 @@ Then either:
 
 Only one app at a time can use the earbuds' control channel. If the Skullcandy app is open (or running
 in the background) when the earbuds connect, RailANC gets **Busy**: it retries 3 times, 5 seconds
-apart, then shows a "Couldn't apply" notification you can tap to retry. If that happens often, open
+apart, then shows a "Couldn't apply" notification you can tap to retry. (Using just one earbud gives no notification,
+only a line in the app.) If that happens often, open
 **Settings → Apps → Skullcandy** and set **Battery** to *Restricted*, or turn off its *Nearby devices*
 permission. That keeps it asleep until you need it again (then allow it again).
 

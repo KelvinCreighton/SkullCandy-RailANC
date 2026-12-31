@@ -2,6 +2,7 @@ package io.github.kelvincreighton.railanc.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ProfileTest {
@@ -43,5 +44,19 @@ class ProfileTest {
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!.startsWith("line 3"))
         }
+    }
+
+    @Test
+    fun oneEarbudIsNoReasonToAlert() {
+        val left = "Buttons left: failed: the earbuds refused setting the left buttons (status 254)"
+        val right = left.replace("left", "right")
+        val eq = "Equalizer: failed: the earbuds don't both hold the curve after writing it"
+        assertTrue(onlyOneEarbud(false, listOf("Equalizer: custom curve already in place", left, "Buttons right: single=volume_up")))
+        assertTrue(onlyOneEarbud(false, listOf(right)))
+        assertTrue(onlyOneEarbud(true, listOf(eq, left)))
+        assertFalse(onlyOneEarbud(false, listOf(left, right)))
+        assertFalse(onlyOneEarbud(false, listOf(eq, left)))
+        assertFalse(onlyOneEarbud(false, listOf(left.replace("254", "1"))))
+        assertFalse(onlyOneEarbud(false, emptyList()))
     }
 }

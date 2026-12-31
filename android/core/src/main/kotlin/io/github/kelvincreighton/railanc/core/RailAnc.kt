@@ -230,6 +230,10 @@ class RailAnc(val s: Session) {
     private var nvdmVersion: Int? = null
     private var partner: ByteArray? = null
     private var partnerChecked = false
+
+    /** True once the connected earbud has said that no other earbud is there. Asks nothing itself. */
+    var alone = false
+        private set
     var awareFilter = Rail.AWARE_FILTER
     var awareType = Rail.AWARE_TYPE
 
@@ -270,6 +274,7 @@ class RailAnc(val s: Session) {
                 val d = p.payload
                 partner = (0 until d.size - 1 step 2).map { d.copyOfRange(it, it + 2) }
                     .firstOrNull { it[0].toInt() == Race.PEQ_PARTNER_DST }
+                alone = partner == null
             }
         }
         return partner

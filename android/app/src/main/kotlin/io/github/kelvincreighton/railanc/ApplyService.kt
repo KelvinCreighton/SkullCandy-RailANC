@@ -34,7 +34,7 @@ class ApplyService : Service() {
                 stopSelf(startId)
             }
             val nm = getSystemService(NotificationManager::class.java)
-            if (r.ok) nm.cancel(NOTIFY_PROBLEM) else if (trigger != "screen") nm.notify(NOTIFY_PROBLEM, problem(this@ApplyService, r.text))
+            if (r.ok || r.oneEarbud) nm.cancel(NOTIFY_PROBLEM) else if (trigger != "screen") nm.notify(NOTIFY_PROBLEM, problem(this@ApplyService, r.text))
             ApplyTileService.refresh(this@ApplyService)
         }
         return START_NOT_STICKY

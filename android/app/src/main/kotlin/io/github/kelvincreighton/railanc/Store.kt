@@ -8,7 +8,11 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 /** The result of the last apply, shown on the screen and the tile. */
-data class LastResult(val time: Long, val ok: Boolean, val text: String, val trigger: String)
+data class LastResult(
+    val time: Long, val ok: Boolean, val text: String, val trigger: String,
+    /** It fell short only because one earbud is in use: shown on the screen, but no notification. */
+    val oneEarbud: Boolean = false,
+)
 
 /**
  * What RailANC remembers: the earbuds' address, whether auto-apply is on, the last result, and the profile.

@@ -5,6 +5,8 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [android] 0.1.6: no notification when settings were only partly applied because one earbud is in use; the app still
+  shows it.
 - [android] 0.1.5: auto-apply no longer needs the companion link: Android's connect event already allows it, and
   RailANC's own check was what stopped it once Android had dropped the link. If Android does refuse, a warning offers
   **Link to earbuds**, and every step of linking is in the log. Not yet confirmed on the phone.

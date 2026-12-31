@@ -16,6 +16,7 @@ import io.github.kelvincreighton.railanc.core.Session
 import io.github.kelvincreighton.railanc.core.applyProfile
 import io.github.kelvincreighton.railanc.core.hex
 import io.github.kelvincreighton.railanc.core.le32
+import io.github.kelvincreighton.railanc.core.onlyOneEarbud
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -167,17 +168,22 @@ class Earbuds(private val context: Context, private val store: Store, private va
             return r
         }
         val lines = ArrayList<String>()
+        var alone = false
         return try {
             val ok = withRail(label, working) { rail ->
-                applyProfile(rail, prof, backup = ::saveBackup, force = force) { lines.add(it); logs.line("         $it") }.also { noteMemory(rail) }
+                try {
+                    applyProfile(rail, prof, backup = ::saveBackup, force = force) { lines.add(it); logs.line("         $it") }.also { noteMemory(rail) }
+                } finally {
+                    alone = rail.alone
+                }
             }
             val problem = if (ok) null else lines.lastOrNull { "failed" in it }
             _state.update { it.copy(conn = Conn.CONNECTED, problem = problem) }
-            LastResult(System.currentTimeMillis(), ok, if (ok) "Settings applied" else problem ?: "Some settings were refused", trigger)
+            LastResult(System.currentTimeMillis(), ok, if (ok) "Settings applied" else problem ?: "Some settings were refused", trigger, !ok && onlyOneEarbud(alone, lines))
         } catch (e: Exception) {
             if (e !is RailException && e !is BtException) throw e
             failed(e, d)
-            LastResult(System.currentTimeMillis(), false, _state.value.problem ?: "Couldn't apply", trigger)
+            LastResult(System.currentTimeMillis(), false, _state.value.problem ?: "Couldn't apply", trigger, e is RailException && onlyOneEarbud(alone, lines))
         }
     }
 
@@ -218,7 +224,7 @@ class Earbuds(private val context: Context, private val store: Store, private va
             }
             r = apply(trigger)
             if (r.ok) return r
-            logs.note("apply attempt $attempt failed: ${r.text}")
+            logs.note("apply attempt $attempt failed: ${r.text}" + if (r.oneEarbud) " (one earbud in use: no notification)" else "")
             if (attempt < 3) delay(5000)
         }
         return r!!
