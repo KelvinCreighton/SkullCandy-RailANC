@@ -37,16 +37,11 @@ class RailApp : Application() {
                 setShowBadge(false)
             },
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_PROBLEMS, "Problems", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "When your settings could not be applied"
-            },
-        )
+        nm.deleteNotificationChannel("problems") // RailANC up to 0.1.6 alerted through it
     }
 
     companion object {
         const val CHANNEL_APPLY = "apply"
-        const val CHANNEL_PROBLEMS = "problems"
     }
 }
 

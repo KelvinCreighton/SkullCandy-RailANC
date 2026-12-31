@@ -134,7 +134,10 @@ class ConversationTest {
                     )
                     "apply" -> {
                         val prof = Profile.fromToml(Spec.file("profiles/" + st.getValue("profile").jsonPrimitive.content).readText())
-                        mapOf("ok" to applyProfile(rail, prof, backup = { "test" }, force = st["force"]?.jsonPrimitive?.boolean ?: false))
+                        val report = ApplyReport()
+                        fun flag(key: String) = st[key]?.jsonPrimitive?.boolean ?: false
+                        val ok = applyProfile(rail, prof, { "test" }, flag("force"), flag("buttons_known"), report)
+                        mapOf("ok" to ok, "side" to report.side, "reset" to report.reset.joinToString(" "))
                     }
                     else -> fail("unknown step $step").let { emptyMap() }
                 }

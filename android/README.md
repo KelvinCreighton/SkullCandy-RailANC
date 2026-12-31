@@ -40,8 +40,7 @@ Then either:
 
 ## First run
 
-1. Open RailANC and allow **Nearby devices** (to talk to the paired earbuds) and **Notifications**
-   (for the short "Applying…" message and failure alerts).
+1. Open RailANC and allow **Nearby devices** (to talk to the paired earbuds).
 2. Under **Choose your starting settings**, pick a built-in profile (or Factory defaults), then adjust
    anything you like.
 3. Tap **Apply now** and check the result.
@@ -52,9 +51,11 @@ Then either:
 
 - **Nothing runs in the background.** RailANC isn't in memory while you use your phone.
 - When the earbuds connect, Android wakes RailANC. It waits 5 seconds for the audio link to settle,
-  opens the earbuds' control channel, sends your settings (about 2 seconds; if the earbuds already
-  hold your EQ, only the touch controls are resent), closes the channel and exits. You'll see
-  "Applying your earbud settings…" for those few seconds.
+  opens the earbuds' control channel, sends your settings (about 2 seconds; if both earbuds
+  already hold them, nothing is written), closes the channel and exits.
+- With one earbud in use, that one gets your settings. RailANC looks 1, 5 and 15 minutes later whether
+  the second one has joined, and gives it the same.
+- It sends no alerts: the result is on the app's screen and on the tile.
 - With Bluetooth off, or the earbuds not connecting, it never runs.
 - Leave RailANC's battery setting on **Optimized** (the default). **Restricted** stops Android from
   starting it when the earbuds connect.
@@ -63,12 +64,15 @@ Then either:
 
 Only one app at a time can use the earbuds' control channel. If the Skullcandy app is open (or running
 in the background) when the earbuds connect, RailANC gets **Busy**: it retries 3 times, 5 seconds
-apart, then shows a "Couldn't apply" notification you can tap to retry. (Using just one earbud gives no notification,
-only a line in the app.) If that happens often, open
+apart, then leaves a "Busy" line with **Retry** in the app. If that happens often, open
 **Settings → Apps → Skullcandy** and set **Battery** to *Restricted*, or turn off its *Nearby devices*
 permission. That keeps it asleep until you need it again (then allow it again).
 
 ## If something goes wrong
+
+**"Your left earbud had reset to factory settings"**: earbuds sometimes do this by themselves, and we don't know why yet.
+RailANC has put the settings back, but a reset earbud has probably forgotten its pairings too. If a device asks to pair
+again, take **both** earbuds out of the case first, so that both learn the new pairing.
 
 Tap **Share log** and send the file. It holds the frames exchanged with the earbuds, in the same
 format as the Linux version's logs (no Bluetooth addresses), your current settings, and a pairing diary

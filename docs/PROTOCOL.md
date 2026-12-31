@@ -174,3 +174,11 @@ So the theory can't be checked by reading the keys; what is left is the hosts' o
 
 Each is also relayed to the other earbud. The answers to the first two are secrets or addresses: `describe()` hides
 them, and only salted fingerprints are kept. Never add a recording of them to `spec/`.
+
+### Earbuds that go back to factory settings (seen 2026-12-23 to 2026-12-31)
+
+One or both earbuds sometimes return to factory settings by themselves. RailANC never sends a reset. Signs, the same each
+time: group 1 (Music) runs, EF00 holds the flat curve `FACTORY_EQ_UI` (`linux/railanc/device.py`) byte for byte, and
+the button read answers with a status only. On 2026-12-31 Android also lost its pairing with such an earbud, three times
+within two minutes. **INFERRED**: the pairing keys go with the rest, and pairing again with one earbud out leaves the other
+with an old key. The cause is unknown (firmware, power loss, or a long touch on both sensors, the official reset gesture).

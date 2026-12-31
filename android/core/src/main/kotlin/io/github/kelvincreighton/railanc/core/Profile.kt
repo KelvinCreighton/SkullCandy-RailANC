@@ -157,7 +157,23 @@ data class Profile(
     }
 }
 
-private fun applyCustom(rail: RailAnc, curve: CustomEq, backup: ((EqBackup) -> String)?, say: (String) -> Unit, force: Boolean): Boolean {
+/** What an apply found out about the earbuds. Mirrors Report in linux/railanc/profile.py. */
+class ApplyReport {
+    /** One earbud in use; [side] and [absent] say which, when the buttons told. */
+    var alone = false
+    var side: String? = null
+    var absent: String? = null
+
+    /** Everything the EQ check looked at was right already. */
+    var healthy = false
+
+    /** Earbuds found back on factory settings: left, right, connected, other. */
+    val reset = ArrayList<String>()
+}
+
+private fun applyCustom(
+    rail: RailAnc, curve: CustomEq, backup: ((EqBackup) -> String)?, say: (String) -> Unit, force: Boolean, report: ApplyReport,
+): Boolean {
     val current = rail.readEq()
     val here = rail.holdsCustom(curve)
     var ok = true
@@ -171,7 +187,16 @@ private fun applyCustom(rail: RailAnc, curve: CustomEq, backup: ((EqBackup) -> S
         checked = "other earbud not checked"
         say("Equalizer: checking the other earbud failed: ${e.message}")
     }
+    if (!here && rail.connectedFactory) {
+        report.reset.add("connected")
+        say("Equalizer: the connected earbud had gone back to factory settings")
+    }
+    if (other == false && rail.otherFactory) {
+        report.reset.add("other")
+        say("Equalizer: the other earbud had gone back to factory settings")
+    }
     if (here && other != false && !force) {
+        report.healthy = ok
         if (current.mode == "custom") {
             say("Equalizer: custom curve already in place ($checked)")
             return ok
@@ -181,68 +206,83 @@ private fun applyCustom(rail: RailAnc, curve: CustomEq, backup: ((EqBackup) -> S
             return ok
         }
     }
-    if (here && other == false) say("Equalizer: the other earbud has a different curve")
+    val where = if (rail.alone) "the earbud in use" else "both earbuds"
+    if (here && other == false && !rail.otherFactory) say("Equalizer: the other earbud has a different curve")
     if (backup != null) {
         val name = backup(rail.backupEq(java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' ')))
-        say("Equalizer: writing custom curve to both earbuds (backup: $name)")
+        say("Equalizer: writing custom curve to $where (backup: $name)")
     } else {
-        say("Equalizer: writing custom curve to both earbuds")
+        say("Equalizer: writing custom curve to $where")
     }
     if (here) rail.rewriteCustomEq(curve) else rail.writeCustomEq(curve)
-    if (!rail.holdsCustom(curve) || rail.otherHoldsCustom(curve) != true) {
-        say("Equalizer: failed: the earbuds don't both hold the curve after writing it")
+    if (!rail.holdsCustom(curve) || (!rail.alone && rail.otherHoldsCustom(curve) != true)) {
+        say("Equalizer: failed: $where did not keep the curve")
         return false
     }
-    say("Equalizer: checked, both earbuds hold the curve")
-    return true
-}
-
-private val SIDE_ABSENT = Regex("Buttons (left|right): failed: .*\\(status 254\\)")
-
-/**
- * Whether an apply fell short only because one earbud is in use, which is no reason to alert anyone. [alone] is
- * [RailAnc.alone]; the absent earbud's buttons are also refused with status 254. [said] is what applyProfile said.
- */
-fun onlyOneEarbud(alone: Boolean, said: List<String>): Boolean {
-    val failed = said.filter { "failed" in it }
-    return alone || (failed.size == 1 && SIDE_ABSENT.matches(failed[0]))
+    say("Equalizer: checked, $where hold${if (rail.alone) "s" else ""} the curve")
+    return ok
 }
 
 /**
- * Send a profile to the earbuds. Returns true when everything was accepted.
+ * Send a profile to the earbuds. Returns true when everything was accepted: whatever fails is reported and the rest is
+ * still tried, and the side that isn't in use is not a failure.
  * [backup], when given, receives the EQ memory before a custom curve is written and returns a name for it.
  * [force] writes a custom EQ even when both earbuds already report it.
+ * [buttonsKnown]: these buttons went to both earbuds before, so they are only sent again if something is off.
  */
 fun applyProfile(
-    rail: RailAnc, prof: Profile, backup: ((EqBackup) -> String)? = null, force: Boolean = false, say: (String) -> Unit = {},
+    rail: RailAnc, prof: Profile, backup: ((EqBackup) -> String)? = null, force: Boolean = false, buttonsKnown: Boolean = false,
+    report: ApplyReport = ApplyReport(), say: (String) -> Unit = {},
 ): Boolean {
     val problems = prof.check()
     if (problems.isNotEmpty()) throw RailException("the profile has problems: " + problems.joinToString("; "))
     var ok = true
+    fun attempt(what: String, block: () -> Unit) = try {
+        block()
+    } catch (e: RailException) {
+        ok = false
+        say("$what: failed: ${e.message}")
+    }
     when (prof.eqMode) {
-        "custom" -> {
-            val curve = CustomEq(prof.gains, prof.master)
-            ok = applyCustom(rail, curve, backup, say, force)
+        "custom" -> attempt("Equalizer") {
+            ok = applyCustom(rail, CustomEq(prof.gains, prof.master), backup, say, force, report)
         }
         null -> {}
         else -> {
             say("Equalizer: ${prof.eqMode}")
-            rail.selectPreset(prof.eqMode)
+            attempt("Equalizer") { rail.selectPreset(prof.eqMode) }
         }
     }
     if (prof.noiseMode != null) {
         say("Noise mode: ${prof.noiseMode}")
-        rail.setNoise(prof.noiseMode)
+        attempt("Noise mode") { rail.setNoise(prof.noiseMode) }
         rail.s.drain(500)
     }
+    val done = ArrayList<String>()
+    val refused = LinkedHashMap<String, RailException>()
     for ((side, changes) in prof.buttonsBySide()) {
         try {
-            val full = rail.setButtons(side, changes)
+            val full = rail.setButtons(side, changes, trustRead = buttonsKnown && report.healthy && !rail.alone && !force)
+            done.add(side)
             say("Buttons $side: " + full.entries.joinToString(", ") { "${it.key}=${it.value}" })
         } catch (e: RailException) {
-            ok = false
-            say("Buttons $side: failed: ${e.message}")
+            refused[side] = e
         }
     }
+    // one side taken and the other refused this way: that one isn't in use (whatever the relay said a moment ago)
+    val absent = refused.filterValues { it.status == STATUS_ABSENT }.keys.toList()
+    if (done.size == 1 && absent.size == 1) {
+        report.alone = true
+        report.side = done[0]
+        report.absent = absent[0]
+        say("Buttons ${absent[0]}: that earbud isn't in use")
+        refused.clear()
+        if (rail.alone) report.reset.replaceAll { if (it == "connected") done[0] else it }
+    }
+    for ((side, e) in refused) {
+        ok = false
+        say("Buttons $side: failed: ${e.message}")
+    }
+    report.alone = report.alone || rail.alone
     return ok
 }

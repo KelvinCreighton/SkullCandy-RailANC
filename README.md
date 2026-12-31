@@ -9,7 +9,7 @@ It comes in two versions that speak the same protocol:
 | | What it is | Auto-apply on connect | Folder |
 |---|---|---|---|
 | **Linux** | a terminal command (`railanc`) plus a small background service | systemd user service | [`linux/`](linux/README.md) |
-| **Android** | an app with one settings screen, a notification and a Quick Settings tile | Android's connect event plus a short foreground service | [`android/`](android/README.md) |
+| **Android** | an app with one settings screen and a Quick Settings tile | Android's connect event plus a short foreground service | [`android/`](android/README.md) |
 
 No account, no internet, no tracking. The Android app doesn't even have the internet permission.
 

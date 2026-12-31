@@ -36,11 +36,13 @@ class Bud:
         self.anc_type = 0
         self.report_buttons = True  # the real Rail ANC answers the button read with status only
         self.gain = bytes.fromhex("D4FEC8000000000000000000")  # what the real earbuds answered
+        self.written = set()  # sides whose map was written since the last reset
         self.followup = None
         self.battery = 80
         self.case = 55
         self.buttons = {1: [(0, 0, 0x60), (5, 0, 0x5A), (6, 0, 0x94), (2, 0, 0xBE)],
                         2: [(0, 0, 0x60), (5, 0, 0x5A), (6, 0, 0x94), (2, 0, 0xBE)]}
+        self.only_side = None  # 1 left, 2 right: this earbud is used alone
         self.log = []
         self.address = bytes(range(1, 7))
         self.link_keys = [bytes([0x11] * 16), bytes([0x22] * 16)]  # made up
@@ -99,14 +101,20 @@ class Bud:
             out = b""
             for t, k, ev in self.buttons[d[0]]:
                 out += bytes((t, k, ev & 0xFF, ev >> 8, 8, 0, 0, 0))
+            if d[0] in self.written:  # once written, the real ones put the map in the response (2026-12-13)
+                return R(b"\x00" + out)
             self.followup = race.Packet(p.id, b"\x00" + out, race.TYPE_INDICATION) if self.report_buttons else None
             return R(b"\x00")
         if p.id == race.BUTTONS_SET:
             side = d[0]
+            if self.only_side and side != self.only_side:  # alone, asked for the other side
+                return race.Packet(race.BUTTONS_SET, b"\xfe", race.TYPE_RESPONSE)
             ents = []
             for at in range(1, len(d), 8):
                 ents.append((d[at], d[at + 1], d[at + 2] | (d[at + 3] << 8)))
             self.buttons[side] = ents
+            if not self.report_buttons:
+                self.written.add(side)
             return race.Packet(race.BUTTONS_SET, b"\x00", race.TYPE_RESPONSE)
         return R(b"\x01")
 
@@ -184,11 +192,8 @@ def real_state_bud():
     b.nv[race.PEQ_AUDIO_PATH] = bytes.fromhex("01000000" "34F2")
     b.nv[0xF234] = bytes.fromhex("0400" "0200" "000060F2" "01007AF2" "0200" "000061F2" "01007AF2"
                                  "0100" "000062F2" "0100" "00007CF2")
-    # the app's own EF00: our ui_data() writes zeros for the unused bands 6-10, the app writes defaults there
-    b.nv[race.PEQ_UI_DATA] = bytes.fromhex(
-        "000000000001027017000000000000C11900005B0000000102A861000000000000516B00005B0000000102A08601000000000042AD01005B00000001"
-        "02801A06000000000008B506005B0000000102804F120000000000191F14005B0000000002A08601000000000050C30000C80000000002400D030000"
-        "000000A0860100C80000000002801A060000000000400D0300C8000000000200350C0000000000801A0600C80000000002006A18000000000000350C00C8000000")
+    # our ui_data() writes zeros for the unused bands 6-10, the real earbuds hold defaults there
+    b.nv[race.PEQ_UI_DATA] = device.FACTORY_EQ_UI
     b.nv[race.PEQ_UI_EXT] = flat.ui_ext()
     b.nv[race.PEQ_UI_PEAK] = bytes(8)
     b.nv[F260 + race.PEQ_CUSTOM_OFFSET] = flat.realtime()
@@ -228,7 +233,7 @@ class RailSim:
             g, self.greeting = self.greeting, None
             return [g] + self.answer(p)
         if p.id == race.RELAY_DST:
-            payload = bytes((0, 0)) + self.PARTNER + bytes((3, 5)) if self.partner else b"\x00\x00"
+            payload = bytes((0, 0)) + self.PARTNER + bytes((3, 5)) if self.partner else bytes((0, 0, 3, 5))
             return [race.Packet(p.id, payload, race.TYPE_RESPONSE)]
         if p.id == race.RELAY:
             if self.partner is None:

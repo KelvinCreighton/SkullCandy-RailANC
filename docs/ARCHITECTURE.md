@@ -18,7 +18,7 @@ knowing the other.
 | Session | Request/answer matching, relays to the other earbud | `transport.py` (`RaceSession`) | `core/.../Session.kt` |
 | Connection | Opens the Bluetooth serial channel | `transport.py` (BlueZ socket, SDP) | `app/.../BtLink.kt` (Android Bluetooth) |
 | Auto-apply | Runs when the earbuds connect | `cli.py watch` + systemd service | `app/.../ConnectReceiver.kt` + `ApplyService.kt` |
-| Interface | What the person sees | `cli.py` (terminal commands) | `app/.../ui/` (one screen, notification, tile) |
+| Interface | What the person sees | `cli.py` (terminal commands) | `app/.../ui/` (one screen, tile) |
 
 The first five layers are the same logic in both languages. Only the last three are
 platform-specific. `android/core` is a plain Kotlin library with no Android parts, so its
@@ -55,11 +55,14 @@ earbuds, waits 5 seconds, then runs the profile apply (up to 3 tries).
 
 Android: nothing runs in the background. A manifest receiver for Android's
 `ACL_CONNECTED` broadcast wakes the app when any Bluetooth device connects; if it's the
-chosen Rail ANC, it starts a short foreground service ("Applying your earbud settings…"),
+chosen Rail ANC, it starts a short foreground service,
 which waits a few seconds, applies the profile and stops. Android's Bluetooth app sends that
 broadcast with a short permission to start a foreground service (`Util.getTempBroadcastOptions`,
 read in the Android 17 source). If Android refuses anyway, the app says so and offers the
 *companion device* link, which allows it too. With Bluetooth off, nothing ever runs.
+
+After an apply that reached one earbud only, both look again 1, 5 and 15 minutes later (`cmd_watch` / `SecondEarbudJob`),
+because nothing announces that the second one has joined. Neither version sends alerts.
 
 Both versions apply a profile the same way (`profile.py` / `Profile.kt`):
 
@@ -67,9 +70,14 @@ Both versions apply a profile the same way (`profile.py` / `Profile.kt`):
    list). If both hold this custom curve and it is running, nothing is written. If it is stored
    on both but not selected, it is re-selected. Otherwise the EQ memory is backed up, the curve is
    written to both and checked again. *Force* always writes. A preset is just selected.
+   With one earbud in use, only that one is checked and written.
 2. **Noise mode**, if the profile names one.
-3. **Buttons**, one whole-map write per earbud. The earbuds can't report their buttons, so
-   these are always written.
+3. **Buttons**, one whole-map write per earbud. Skipped only when this map was last sent with both
+   in use, the earbuds report it, and the EQ of both was in order: an earbud that has been reset
+   shows in its EQ, not in the button report, which comes from the connected earbud.
+
+A failed step is reported and the rest still tried. The side that isn't in use refuses its buttons
+with status FE; when the other side accepted them, that is not a failure.
 
 ## The earbuds' quirks, handled in the session layer
 

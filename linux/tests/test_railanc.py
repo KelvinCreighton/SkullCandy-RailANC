@@ -1,5 +1,7 @@
 """Tests: run with  python3 -m unittest discover -s tests  (from the project folder)."""
 
+import contextlib
+import io
 import json
 import os
 import struct
@@ -142,11 +144,18 @@ class Conversations(unittest.TestCase):
         self.assertEqual(4, race.u16(sess.agent.nv[0xF234], 0))
         self.assertEqual([-3, 0, 2, 0, 5], rail.read_eq()["gains"])
 
-    def test_custom_needs_both_buds(self):
+    def test_custom_goes_to_one_earbud_when_alone(self):
         sess = FakeSession(partner=False)
-        rail = device.RailAnc(sess)
+        device.RailAnc(sess).write_custom_eq(device.CustomEq([5, 0, 0, 0, 0]))
+        self.assertTrue(any(p.id == race.NV_WRITE for p in sess.sent))
+        self.assertFalse(any(p.id == race.RELAY for p in sess.sent))
+
+    def test_nothing_is_written_when_the_earbuds_dont_say_who_is_there(self):
+        sess = FakeSession()
+        ask = sess.request
+        sess.request = lambda p, timeout=3.0: None if p.id == race.RELAY_DST else ask(p, timeout)
         with self.assertRaises(device.RailError):
-            rail.write_custom_eq(device.CustomEq([0, 0, 0, 0, 0]))
+            device.RailAnc(sess).write_custom_eq(device.CustomEq([0, 0, 0, 0, 0]))
         self.assertFalse(any(p.id == race.NV_WRITE for p in sess.sent))
 
     def test_backup_and_restore(self):
@@ -377,6 +386,117 @@ class BothEarbuds(unittest.TestCase):
         self.assertIn("failed", lines[0])
 
 
+class OneEarbudReset(unittest.TestCase):
+    """Regression (2026-12-31): an earbud that had gone back to factory settings and was used alone got nothing at
+    all, because the EQ needed both earbuds and its failure skipped the buttons."""
+
+    def setUp(self):
+        from railanc.cli import read_toml
+        self.prof = read_toml(SPEC / "profiles" / "my-settings.toml")
+
+    def apply(self, sess, **kw):
+        from railanc import profile
+        rep, lines = profile.Report(), []
+        for b in (sess.agent, sess.partner):
+            if b:
+                b.log.clear()
+        ok = profile.apply(device.RailAnc(sess), self.prof, say=lines.append, report=rep, **kw)
+        return ok, rep, lines
+
+    def earbuds(self, alone_side=None):
+        from fake_earbuds import real_state_bud
+        sess = FakeSession(partner=alone_side is None)
+        sess.agent = real_state_bud()
+        sess.agent.group = 1
+        sess.agent.only_side = alone_side
+        if sess.partner:
+            sess.partner = real_state_bud()
+        return sess
+
+    def test_alone_gets_everything_and_is_named(self):
+        for side, name, absent in ((1, "left", "right"), (2, "right", "left")):
+            sess = self.earbuds(side)
+            ok, rep, lines = self.apply(sess)
+            self.assertTrue(ok, lines)
+            self.assertEqual((True, name, absent, [name]), (rep.alone, rep.side, rep.absent, rep.reset))
+            self.assertEqual(4, sess.agent.group)
+            self.assertFalse([x for x in lines if "failed" in x or "both" in x], lines)
+            ok, rep, _ = self.apply(sess)  # and it isn't called reset the next time
+            self.assertEqual((True, []), (ok, rep.reset))
+
+    def test_buttons_are_sent_when_the_eq_fails(self):
+        sess = self.earbuds()
+        ask = sess.request
+        sess.request = lambda p, timeout=3.0: race.Packet(p.id, b"\x01", race.TYPE_RESPONSE) if p.id == race.PEQ_REALTIME else ask(p, timeout)
+        ok, _, lines = self.apply(sess)
+        self.assertFalse(ok)
+        self.assertEqual(2, sum(p.id == race.BUTTONS_SET for p in sess.agent.log), lines)
+
+    def test_known_buttons_are_left_alone_unless_something_was_wrong(self):
+        sets = lambda: sum(p.id == race.BUTTONS_SET for p in sess.agent.log)
+        sess = self.earbuds()
+        self.assertEqual(["connected", "other"], self.apply(sess, buttons_known=True)[1].reset)
+        self.assertEqual(2, sets())
+        self.apply(sess, buttons_known=True)
+        self.assertEqual(0, sets())
+        self.apply(sess)
+        self.assertEqual(2, sets())
+        self.apply(sess, buttons_known=True, force=True)
+        self.assertEqual(2, sets())
+        from fake_earbuds import real_state_bud
+        sess.partner = real_state_bud()
+        self.assertEqual(["other"], self.apply(sess, buttons_known=True)[1].reset)
+        self.assertEqual(2, sets())
+
+    def test_both_sides_refused_is_a_failure(self):
+        sess = self.earbuds(3)
+        self.assertFalse(self.apply(sess)[0])
+
+    def test_a_flat_curve_somebody_chose_is_not_a_reset(self):
+        sess = self.earbuds()
+        flat = device.CustomEq([0.0] * 5)
+        for b in (sess.agent, sess.partner):
+            b.nv[race.PEQ_UI_DATA] = flat.ui_data()
+        self.assertEqual([], self.apply(sess)[1].reset)
+
+
+class Watch(unittest.TestCase):
+    def watch(self, events, alone=(), joined=True):
+        """Run cmd_watch over made-up events; returns how often it applied."""
+        import time
+        import types
+        from railanc import cli
+        applied, alone = [], list(alone)
+
+        def apply(args):
+            applied.append(1)
+            args.alone = alone.pop(0) if alone else False
+            return 0
+
+        def feed(address, interval):
+            for e in events:
+                if isinstance(e, float):
+                    time.sleep(e)
+                else:
+                    yield e
+
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.multiple(
+                cli, STATE_DIR=Path(tmp), PAIRING_LOG=Path(tmp) / "p.log", SECOND_EARBUD_AFTER=(0.05, 0.1), cmd_apply=apply,
+                _connect_events=feed, resolve_target=lambda a: ("AA:BB:CC:DD:EE:FF", 18), is_connected=lambda a: True,
+                bluez_state=lambda a: "", second_earbud_joined=lambda a: joined), contextlib.redirect_stdout(io.StringIO()):
+            cli.cmd_watch(types.SimpleNamespace(profile=tmp, interval=1, delay=0))
+        return len(applied)
+
+    def test_a_quick_reconnect_is_applied_but_a_repeated_signal_is_not(self):
+        self.assertEqual(1, self.watch(["connected", "connected"]))
+        self.assertEqual(2, self.watch(["connected", "disconnected", "connected"]))
+
+    def test_the_second_earbud_gets_its_settings_when_it_joins(self):
+        self.assertEqual(2, self.watch(["connected", 0.4], alone=[True]))
+        self.assertEqual(1, self.watch(["connected", 0.4], alone=[True], joined=False))
+        self.assertEqual(1, self.watch(["connected", "disconnected", 0.4], alone=[True]))
+
+
 class PairingMemory(unittest.TestCase):
     """Reading what the earbuds remember must never write a pairing secret down."""
 
@@ -539,8 +659,10 @@ class SharedConversations(unittest.TestCase):
                             got = {"ok": False}
                     elif do == "apply":
                         prof = read_toml(SPEC / "profiles" / st["profile"])
-                        got = {"ok": profile.apply(rail, prof, Path(tmp), say=lambda s: None,
-                                                   force=st.get("force", False))}
+                        rep = profile.Report()
+                        got = {"ok": profile.apply(rail, prof, Path(tmp), say=lambda s: None, force=st.get("force", False),
+                                                   buttons_known=st.get("buttons_known", False), report=rep),
+                               "side": rep.side, "reset": " ".join(rep.reset)}
                     else:
                         self.fail(f"unknown step {do}")
                     self.check(c["file"], got, want)

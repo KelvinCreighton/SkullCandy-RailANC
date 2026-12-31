@@ -44,7 +44,24 @@ BUTTON_ACTIONS = {
 
 
 class RailError(Exception):
-    pass
+    """status: what the earbuds answered when they refused something, if they did."""
+
+    def __init__(self, text: str, status: int | None = None):
+        super().__init__(text)
+        self.status = status
+
+
+# What an earbud answers when asked to set the buttons of the side that isn't in use (seen 2026-12-12 to 12-31).
+STATUS_ABSENT = 0xFE
+
+# The custom curve (EF00) of an earbud that has gone back to factory settings: flat. Byte for byte the same in every
+# such case seen on the real earbuds (2026-12-23, 12-28, 12-30, 12-31); they also run Music and hold no button map.
+# railanc writes zeros for the unused bands and the Skullcandy app rounds differently, so it isn't mistaken for a
+# flat curve somebody chose.
+FACTORY_EQ_UI = bytes.fromhex(
+    "000000000001027017000000000000C11900005B0000000102A861000000000000516B00005B0000000102A08601000000000042AD01005B00000001"
+    "02801A06000000000008B506005B0000000102804F120000000000191F14005B0000000002A08601000000000050C30000C80000000002400D030000"
+    "000000A0860100C80000000002801A060000000000400D0300C8000000000200350C0000000000801A0600C80000000002006A18000000000000350C00C8000000")
 
 
 # ------------------------------------------------------------------ chip family
@@ -225,6 +242,8 @@ class RailAnc:
         self.nvdm_version: int | None = None
         self.partner: bytes | None = None
         self._partner_checked = False
+        self.alone = False  # True once the connected earbud has said that no other earbud is there
+        self.factory = {False: False, True: False}  # by relayed: was that earbud on factory settings when last checked?
         # Stay-Aware's filter and type. PairFree's (4, 4) was refused by the real earbuds (status FF,
         # 2026-12-12); 'railanc learn-aware' reads the right values from the earbuds and saves them.
         self.aware_filter, self.aware_type = AWARE_FILTER, AWARE_TYPE
@@ -235,7 +254,7 @@ class RailAnc:
         if p is None:
             raise RailError(f"no answer from the earbuds to {what}")
         if p.status not in (0, -1):
-            raise RailError(f"the earbuds refused {what} (status {p.status})")
+            raise RailError(f"the earbuds refused {what} (status {p.status})", p.status)
         return p
 
     def nv_read(self, key: int, length: int = race.PEQ_READ_LENGTH, relayed: bool = False) -> bytes:
@@ -279,6 +298,7 @@ class RailAnc:
                 d = p.payload
                 pairs = [d[i:i + 2] for i in range(0, len(d) - 1, 2)]
                 self.partner = next((x for x in pairs if x[0] == race.PEQ_PARTNER_DST), None)
+                self.alone = self.partner is None
         return self.partner
 
     def _need_partner(self) -> bytes:
@@ -471,11 +491,13 @@ class RailAnc:
         self.read_chip()
         curve.chip = self.family or "AB1562"
         coef_key = self.keys[2] + race.PEQ_CUSTOM_OFFSET
+        self.factory[relayed] = False
         path = self.read_path(0, relayed=relayed)
         if not any(r.custom and r.offset == 0 for r in path.records):
             return False
         n = 5 + 18 * len(EQ_BANDS_HZ)
         ui, want = self.nv_read(race.PEQ_UI_DATA, relayed=relayed), curve.ui_data()
+        self.factory[relayed] = ui == FACTORY_EQ_UI
         # on/off and gain of each band (the app rounds the bandwidth field differently, so not every byte)
         if len(ui) < n or any(ui[at] != want[at] or ui[at + 6:at + 10] != want[at + 6:at + 10] for at in range(5, n, 18)):
             return False
@@ -497,8 +519,10 @@ class RailAnc:
         self.write_custom_eq(curve)
 
     def _both(self, packet: race.Packet, what: str) -> None:
-        """Write to the other earbud (relayed) first, then the connected one, as Airoha's SDK does."""
-        self._ok(self.s.request_relayed(self._need_partner(), packet), f"{what} (other earbud)")
+        """Write to the other earbud (relayed) first, then the connected one, as Airoha's SDK does. With one
+        earbud in use only that one is written; the other is put right when it is back (other_holds_custom)."""
+        if not self.alone:
+            self._ok(self.s.request_relayed(self._need_partner(), packet), f"{what} (other earbud)")
         self._ok(self.s.request(packet), what)
 
     def backup_eq(self, folder: Path) -> Path:
@@ -531,7 +555,8 @@ class RailAnc:
         rt = curve.realtime()
         ui = curve.ui_data()
         peak = curve.peak100()
-        self._need_partner()
+        if self.read_partner() is None and not self.alone:
+            self._need_partner()  # it didn't say: stop before writing anything
 
         # 1. sync the curve to the firmware UI (no answer awaited) and apply it live
         self.s.send(race.Packet(race.PEQ_SYNC_UI, ui + race.le32(peak)))
@@ -590,8 +615,9 @@ class RailAnc:
 
     # ---- buttons
 
-    def set_buttons(self, side: str, changes: dict[str, str]) -> dict[str, str]:
-        """Write one earbud's whole key map (the app always writes all four gestures).
+    def set_buttons(self, side: str, changes: dict[str, str], trust_read: bool = False) -> dict[str, str]:
+        """Write one earbud's whole key map (the app always writes all four gestures). trust_read: skip the write
+        when the earbuds report that very map, to spare their memory.
         Gestures not in changes keep what the earbuds report, or the factory default when the earbuds
         don't report their map (the Rail ANC answers the read with an empty reply, 2026-12-12).
         Returns the map written."""
@@ -603,7 +629,8 @@ class RailAnc:
         s = BUTTON_SIDES[side]
         now = button_names(self.buttons(s))
         full = {g: changes.get(g) or now.get(g) or BUTTON_DEFAULTS[g] for g in BUTTON_GESTURES}
-        self._ok(self.s.request(buttons_frame(side, full)), f"setting the {side} buttons")
+        if not (trust_read and full == now):
+            self._ok(self.s.request(buttons_frame(side, full)), f"setting the {side} buttons")
         return full
 
     def set_button(self, side: str, gesture: str, action: str) -> dict[str, str]:

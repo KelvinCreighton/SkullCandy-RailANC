@@ -2,6 +2,7 @@ package io.github.kelvincreighton.railanc
 
 import android.bluetooth.BluetoothDevice
 import android.content.Context
+import io.github.kelvincreighton.railanc.core.ApplyReport
 import io.github.kelvincreighton.railanc.core.BtException
 import io.github.kelvincreighton.railanc.core.CustomEq
 import io.github.kelvincreighton.railanc.core.EqBackup
@@ -16,7 +17,6 @@ import io.github.kelvincreighton.railanc.core.Session
 import io.github.kelvincreighton.railanc.core.applyProfile
 import io.github.kelvincreighton.railanc.core.hex
 import io.github.kelvincreighton.railanc.core.le32
-import io.github.kelvincreighton.railanc.core.onlyOneEarbud
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -62,15 +62,19 @@ class Earbuds(private val context: Context, private val store: Store, private va
 
     @Volatile private var lastAutoApply = 0L
 
+    /** Counts connections, so that an apply waiting for one that has ended gives way to the next. */
+    @Volatile private var connection = 0
+
     /** Whether to ask the earbuds what they remember of their pairings: once per connection. */
     @Volatile private var askMemory = true
 
     private fun noteMemory(rail: RailAnc) {
-        if (!askMemory) return
+        if (!askMemory || store.keysRefused) return
         try {
             val m = Pairing.readMemory(rail, PairingLog.salt(context))
             askMemory = false
             PairingLog.earbuds(context, m)
+            if (m.connected.keysNote.startsWith("refused")) store.keysRefused = true
         } catch (e: Exception) { // extra information only: it must never fail what the person asked for
             logs.pairing("  could not read the earbuds' pairing memory: ${e.javaClass.simpleName}: ${e.message}")
         }
@@ -132,8 +136,8 @@ class Earbuds(private val context: Context, private val store: Store, private va
         _state.update { it.copy(conn = conn, problem = text) }
     }
 
-    /** Reads battery, EQ and noise mode (not the buttons: the earbuds can't report them). */
-    suspend fun refresh() {
+    /** Reads battery, EQ and noise mode. [heal]: also serve a second earbud that joined after the last apply. */
+    suspend fun refresh(heal: Boolean = true) {
         val (conn, d) = basics()
         if (conn != null || d == null) {
             _state.update { it.copy(conn = conn ?: Conn.UNKNOWN) }
@@ -146,6 +150,7 @@ class Earbuds(private val context: Context, private val store: Store, private va
         try {
             val st = withRail("status", "Reading the earbuds…") { rail -> rail.status(withButtons = false).also { noteMemory(rail) } }
             _state.update { it.copy(conn = Conn.CONNECTED, battery = st.battery, eq = st.eq, ancMode = st.ancMode, problem = null) }
+            if (heal && store.onlyOne && store.autoApply.value && "other_bud" in st.battery) apply("joined")
         } catch (e: Exception) {
             if (e is RailException || e is BtException) failed(e, d) else throw e
         }
@@ -160,7 +165,7 @@ class Earbuds(private val context: Context, private val store: Store, private va
     }
 
     /** Sends [prof] (all of it, or the part a screen change touched). Returns the result, also saved for the screen/tile. */
-    private suspend fun send(prof: Profile, trigger: String, label: String, working: String, force: Boolean = false): LastResult {
+    private suspend fun send(prof: Profile, trigger: String, label: String, working: String, force: Boolean = false, full: Boolean = false): LastResult {
         val (conn, d) = basics()
         if (conn != null || d == null) {
             val r = LastResult(System.currentTimeMillis(), false, "Not sent: ${describe(conn)}", trigger)
@@ -168,22 +173,45 @@ class Earbuds(private val context: Context, private val store: Store, private va
             return r
         }
         val lines = ArrayList<String>()
-        var alone = false
+        val report = ApplyReport()
+        val buttons = prof.buttonsBySide().toString()
+        val known = full && store.buttonsOnBoth == buttons
+        if (full || prof.buttonsBySide().isNotEmpty()) store.buttonsOnBoth = null // until this has worked
         return try {
             val ok = withRail(label, working) { rail ->
-                try {
-                    applyProfile(rail, prof, backup = ::saveBackup, force = force) { lines.add(it); logs.line("         $it") }.also { noteMemory(rail) }
-                } finally {
-                    alone = rail.alone
-                }
+                applyProfile(rail, prof, ::saveBackup, force, known, report) { lines.add(it); logs.line("         $it") }.also { noteMemory(rail) }
             }
+            if (full) {
+                if (ok && !report.alone) store.buttonsOnBoth = buttons
+                store.onlyOne = report.alone || store.onlyOne && !ok // a failed try doesn't settle it
+            } else if (report.alone) {
+                store.onlyOne = true
+            }
+            noteReset(report, ok)
             val problem = if (ok) null else lines.lastOrNull { "failed" in it }
             _state.update { it.copy(conn = Conn.CONNECTED, problem = problem) }
-            LastResult(System.currentTimeMillis(), ok, if (ok) "Settings applied" else problem ?: "Some settings were refused", trigger, !ok && onlyOneEarbud(alone, lines))
+            LastResult(System.currentTimeMillis(), ok, if (ok) success(report) else problem ?: "Some settings were refused", trigger)
         } catch (e: Exception) {
             if (e !is RailException && e !is BtException) throw e
             failed(e, d)
-            LastResult(System.currentTimeMillis(), false, _state.value.problem ?: "Couldn't apply", trigger, e is RailException && onlyOneEarbud(alone, lines))
+            LastResult(System.currentTimeMillis(), false, _state.value.problem ?: "Couldn't apply", trigger)
+        }
+    }
+
+    private fun success(r: ApplyReport) = when {
+        !r.alone -> "Settings applied"
+        r.side != null -> "Applied to the ${r.side} earbud (the ${r.absent} one isn't in use)"
+        else -> "Applied to the earbud in use"
+    }
+
+    /** An earbud back on factory settings has probably lost its pairings too: for the log and the screen, no alert. */
+    private fun noteReset(r: ApplyReport, ok: Boolean) {
+        if (r.alone) logs.pairing("  one earbud in use: ${r.side ?: "which one is unknown"}")
+        if (r.reset.isEmpty()) return
+        for (bud in r.reset) logs.pairing("THE ${bud.uppercase()} EARBUD HAD GONE BACK TO FACTORY SETTINGS (put right: ${if (ok) "yes" else "no"})")
+        // earbuds that never had these settings look the same: only call it a reset once an apply has worked
+        if (store.last.value != null) {
+            store.setReset(if (r.reset.size > 1) "Both earbuds" else r.reset[0].let { if (it == "left" || it == "right") "Your $it earbud" else "One earbud" })
         }
     }
 
@@ -194,19 +222,34 @@ class Earbuds(private val context: Context, private val store: Store, private va
         else -> "the earbuds aren't connected"
     }
 
-    /** Applies the whole profile. [trigger]: connect, tile, button, force, retry. [force] rewrites the EQ even if it looks right. */
+    /** Whether the second earbud is in use too; null when the earbuds can't be asked now. */
+    suspend fun bothInUse(): Boolean? {
+        val (conn, d) = basics()
+        if (conn != null || d == null || !Bt.isConnected(context, d)) return null
+        return try {
+            withRail("second-earbud", "Checking the earbuds…") { it.readPartner() != null }
+        } catch (e: Exception) {
+            if (e is RailException || e is BtException) null else throw e
+        }
+    }
+
+    /** Applies the whole profile. [trigger]: connect, joined, tile, button, force. [force] rewrites the EQ even if it looks right. */
     suspend fun apply(trigger: String, force: Boolean = false): LastResult {
         val prof = store.profile.value
             ?: return LastResult(System.currentTimeMillis(), false, "Pick your settings in RailANC first", trigger).also { store.setLast(it) }
-        val r = send(prof, trigger, "apply-$trigger", "Applying your settings…", force)
+        val r = send(prof, trigger, "apply-$trigger", "Applying your settings…", force, full = true)
         store.setLast(r)
-        if (r.ok && screenVisible) refresh()
+        if (trigger != "joined") { // the job plans its own next look; cancelling it here would stop it halfway
+            if (r.ok && store.onlyOne) SecondEarbudJob.schedule(context, 0) else SecondEarbudJob.cancel(context)
+        }
+        if (r.ok && screenVisible) refresh(heal = false)
         return r
     }
 
     /** Auto-apply after a connect: waits for the audio link to settle, then up to 3 tries, 5 s apart. */
     suspend fun applyAfterConnect(trigger: String): LastResult {
         val now = System.currentTimeMillis()
+        val mine = connection
         if (trigger == "connect") {
             if (now - lastAutoApply < 20_000) {
                 logs.note("connect signal repeated within 20 s; already applying")
@@ -218,13 +261,13 @@ class Earbuds(private val context: Context, private val store: Store, private va
         var r: LastResult? = null
         for (attempt in 1..3) {
             val d = device()
-            if (d != null && !Bt.isConnected(context, d)) {
+            if (trigger == "connect" && mine != connection || d != null && !Bt.isConnected(context, d)) {
                 logs.note("earbuds disconnected again; not applying")
                 return r ?: LastResult(System.currentTimeMillis(), false, "The earbuds disconnected", trigger)
             }
             r = apply(trigger)
             if (r.ok) return r
-            logs.note("apply attempt $attempt failed: ${r.text}" + if (r.oneEarbud) " (one earbud in use: no notification)" else "")
+            logs.note("apply attempt $attempt failed: ${r.text}")
             if (attempt < 3) delay(5000)
         }
         return r!!
@@ -260,6 +303,9 @@ class Earbuds(private val context: Context, private val store: Store, private va
     }
 
     fun onDisconnected() {
+        connection++
+        lastAutoApply = 0 // the next connect is a new one, however soon it comes
+        SecondEarbudJob.cancel(context)
         _state.update { it.copy(conn = Conn.DISCONNECTED, battery = emptyMap()) }
     }
 

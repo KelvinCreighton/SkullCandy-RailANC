@@ -5,9 +5,6 @@
     <!-- "Nearby devices": talk to the paired earbuds. Never used to scan or for location. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- The short "Applying your earbud settings…" notification, and the one that says when applying failed. -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
     <!-- Applying runs as a brief connected-device foreground service (a few seconds), started when the
          earbuds connect. Android's connect event allows that start from the background; a companion link
          to the earbuds (last permission below) allows it too, as the fallback. -->
@@ -44,6 +41,12 @@
             android:name=".ApplyService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Looks for a second earbud that joins later. Only the system can bind it. -->
+        <service
+            android:name=".SecondEarbudJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Earbuds connecting or disconnecting. Only the system sends these (protected broadcasts),
              and Android delivers them even when RailANC is closed. -->

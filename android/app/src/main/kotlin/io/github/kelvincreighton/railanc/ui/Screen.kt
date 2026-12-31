@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.kelvincreighton.railanc.Conn
 import io.github.kelvincreighton.railanc.EarbudsState
@@ -83,6 +84,7 @@ interface Actions {
     fun changeProfile(p: Profile, part: Profile)
     fun startWith(p: Profile)
     fun setNoise(mode: String)
+    fun dismissReset()
     fun importProfile()
     fun exportProfile()
     fun shareLog()
@@ -100,7 +102,7 @@ fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun EarbudsCard(st: EarbudsState, last: LastResult?, a: Actions) {
+fun EarbudsCard(st: EarbudsState, last: LastResult?, reset: Pair<String, Long>?, a: Actions) {
     Section(st.name ?: "Rail ANC") {
         val (dot, label) = when (st.conn) {
             Conn.CONNECTED -> Color(0xFF2E7D32) to "Connected"
@@ -143,6 +145,16 @@ fun EarbudsCard(st: EarbudsState, last: LastResult?, a: Actions) {
                     color = if (last.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
                 if (!last.ok) TextButton(onClick = a::applyNow) { Text("Retry") }
+            }
+        }
+        reset?.let { (bud, time) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "$bud had reset to factory settings (${DateUtils.formatDateTime(LocalContext.current, time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)}). " +
+                        "Pairings were probably lost too. If a device asks to pair again, take both earbuds out of the case first.",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = a::dismissReset) { Text("OK") }
             }
         }
     }
@@ -363,6 +375,7 @@ fun DeviceDialog(names: List<Pair<String, String>>, onPick: (String) -> Unit, on
 fun Screen(
     st: EarbudsState,
     last: LastResult?,
+    reset: Pair<String, Long>?,
     autoApply: Boolean,
     blocked: Boolean,
     profile: Profile?,
@@ -380,7 +393,7 @@ fun Screen(
     var about by remember { mutableStateOf(false) }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("RailANC", style = MaterialTheme.typography.headlineSmall)
-        EarbudsCard(st, last, a)
+        EarbudsCard(st, last, reset, a)
         if (profile == null) {
             val current = st.eq?.let { eq ->
                 if (eq.mode == "custom" && eq.gains != null) factory.copy(eqMode = "custom", gains = eq.gains!!)

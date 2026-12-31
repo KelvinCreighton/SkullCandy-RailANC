@@ -8,18 +8,30 @@ Order of an apply:
   1. EQ: both earbuds are checked, because each keeps its own copy. Nothing is sent if both hold this
      curve and it is running; it is re-selected if both hold it; else the EQ memory is backed up, the
      curve is written to both and checked again. force always writes. A preset is simply selected.
+     With one earbud in use, that one is checked and written.
   2. Noise mode, if the profile names one (strength is never sent: not verified on hardware).
-  3. Buttons: one whole-map write per earbud side named in the profile.
-A failed button write, or an other earbud whose EQ can't be checked, is reported and the rest is still
-tried; an EQ write failure stops the apply.
+  3. Buttons: one whole-map write per earbud side named in the profile, skipped when the earbuds report that
+     map, both hold the EQ, and the caller knows this map went to both (buttons_known).
+Whatever fails is reported and the rest is still tried. The side that isn't in use is not a failure.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .device import BUTTON_ACTIONS, BUTTON_GESTURES, BUTTON_SIDES, EQ_PRESETS, CustomEq, RailAnc, RailError
+from .device import BUTTON_ACTIONS, BUTTON_GESTURES, BUTTON_SIDES, EQ_PRESETS, STATUS_ABSENT, CustomEq, RailAnc, RailError
+
+
+@dataclass
+class Report:
+    """What an apply found out about the earbuds."""
+    alone: bool = False  # one earbud in use
+    side: str | None = None  # which one, when alone and the buttons told
+    absent: str | None = None
+    healthy: bool = False  # everything the EQ check looked at was right already
+    reset: list[str] = field(default_factory=list)  # earbuds found on factory settings: left, right, connected, other
 
 
 def check(prof: dict) -> list[str]:
@@ -57,7 +69,8 @@ def buttons_by_side(prof: dict) -> dict[str, dict[str, str]]:
     return out
 
 
-def _apply_custom(rail: RailAnc, curve: CustomEq, backup_dir: Path | None, say: Callable[[str], None], force: bool) -> bool:
+def _apply_custom(rail: RailAnc, curve: CustomEq, backup_dir: Path | None, say: Callable[[str], None], force: bool,
+                  report: Report) -> bool:
     current = rail.read_eq()
     here = rail.holds_custom(curve)
     ok = True
@@ -71,35 +84,44 @@ def _apply_custom(rail: RailAnc, curve: CustomEq, backup_dir: Path | None, say: 
         ok = False
         checked = "other earbud not checked"
         say(f"Equalizer: checking the other earbud failed: {e}")
+    if not here and rail.factory[False]:
+        report.reset.append("connected")
+        say("Equalizer: the connected earbud had gone back to factory settings")
+    if other is False and rail.factory[True]:
+        report.reset.append("other")
+        say("Equalizer: the other earbud had gone back to factory settings")
     if here and other is not False and not force:
+        report.healthy = ok
         if current.get("mode") == "custom":
             say(f"Equalizer: custom curve already in place ({checked})")
             return ok
         if rail.select_stored_custom(curve.gains):
             say(f"Equalizer: custom curve re-selected ({checked})")
             return ok
-    if here and other is False:
+    where = "the earbud in use" if rail.alone else "both earbuds"
+    if here and other is False and not rail.factory[True]:
         say("Equalizer: the other earbud has a different curve")
     if backup_dir is not None:
         backup = rail.backup_eq(backup_dir)
-        say(f"Equalizer: writing custom curve to both earbuds (backup: {backup.name})")
+        say(f"Equalizer: writing custom curve to {where} (backup: {backup.name})")
     else:
-        say("Equalizer: writing custom curve to both earbuds")
+        say(f"Equalizer: writing custom curve to {where}")
     if here:
         rail.rewrite_custom_eq(curve)
     else:
         rail.write_custom_eq(curve)
-    if not rail.holds_custom(curve) or rail.other_holds_custom(curve) is not True:
-        say("Equalizer: failed: the earbuds don't both hold the curve after writing it")
+    if not rail.holds_custom(curve) or (not rail.alone and rail.other_holds_custom(curve) is not True):
+        say(f"Equalizer: failed: {where} did not keep the curve")
         return False
-    say("Equalizer: checked, both earbuds hold the curve")
-    return True
+    say(f"Equalizer: checked, {where} hold{'s' if rail.alone else ''} the curve")
+    return ok
 
 
 def apply(rail: RailAnc, prof: dict, backup_dir: Path | None = None, say: Callable[[str], None] = print,
-          force: bool = False) -> bool:
+          force: bool = False, buttons_known: bool = False, report: Report | None = None) -> bool:
     """Send a profile to the earbuds. Returns True when everything was accepted. force writes a custom EQ
     even when both earbuds already report it."""
+    report = report if report is not None else Report()
     problems = check(prof)
     if problems:
         raise RailError("the profile has problems: " + "; ".join(problems))
@@ -107,20 +129,45 @@ def apply(rail: RailAnc, prof: dict, backup_dir: Path | None = None, say: Callab
     eq = prof.get("eq", {})
     if eq.get("mode") == "custom":
         curve = CustomEq([float(g) for g in eq["gains"]], float(eq.get("master", 0.0)))
-        ok = _apply_custom(rail, curve, backup_dir, say, force)
+        try:
+            ok = _apply_custom(rail, curve, backup_dir, say, force, report)
+        except RailError as e:
+            ok = False
+            say(f"Equalizer: failed: {e}")
     elif eq.get("mode") in EQ_PRESETS:
         say(f"Equalizer: {eq['mode']}")
-        rail.select_preset(eq["mode"])
+        try:
+            rail.select_preset(eq["mode"])
+        except RailError as e:
+            ok = False
+            say(f"Equalizer: failed: {e}")
     noise = prof.get("noise", {})
     if noise.get("mode"):
         say(f"Noise mode: {noise['mode']}")
-        rail.set_noise(noise["mode"])
-        rail.s.drain(0.5)
-    for side, changes in buttons_by_side(prof).items():
         try:
-            full = rail.set_buttons(side, changes)
-            say(f"Buttons {side}: " + ", ".join(f"{g}={a}" for g, a in full.items()))
+            rail.set_noise(noise["mode"])
         except RailError as e:
             ok = False
-            say(f"Buttons {side}: failed: {e}")
+            say(f"Noise mode: failed: {e}")
+        rail.s.drain(0.5)
+    sides, done, refused = buttons_by_side(prof), [], {}
+    for side, changes in sides.items():
+        try:
+            full = rail.set_buttons(side, changes, trust_read=buttons_known and report.healthy and not rail.alone and not force)
+            done.append(side)
+            say(f"Buttons {side}: " + ", ".join(f"{g}={a}" for g, a in full.items()))
+        except RailError as e:
+            refused[side] = e
+    absent = [s for s, e in refused.items() if e.status == STATUS_ABSENT]
+    # one side taken and the other refused this way: that one isn't in use (whatever the relay said a moment ago)
+    if len(done) == 1 and len(absent) == 1:
+        report.alone, report.side, report.absent = True, done[0], absent[0]
+        say(f"Buttons {absent[0]}: that earbud isn't in use")
+        refused.clear()
+        if rail.alone:
+            report.reset = [done[0] if r == "connected" else r for r in report.reset]
+    for side, e in refused.items():
+        ok = False
+        say(f"Buttons {side}: failed: {e}")
+    report.alone = report.alone or rail.alone
     return ok

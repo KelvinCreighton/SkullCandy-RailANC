@@ -33,7 +33,6 @@ class ConnectReceiver : BroadcastReceiver() {
                 val linked = CompanionLink.isLinked(context, device.address)
                 app.logs.note("earbuds connected; " + (if (started) "applying" else "Android blocked the apply") + if (linked) "" else " (no companion link)")
                 app.store.setStartBlocked(!started)
-                if (started) ApplyService.clearBlocked(context) else ApplyService.notifyBlocked(context)
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> app.earbuds.onDisconnected()
         }

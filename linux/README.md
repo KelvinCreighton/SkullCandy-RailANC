@@ -44,6 +44,7 @@ railanc buttons left single=volume_down double=play_pause hold=track_back
 3. Whenever the earbuds forget, run `railanc apply`. If one earbud sounds different from the other,
    `railanc apply --force` rewrites a custom EQ on both.
 4. If the earbuds need pairing again, run `railanc pairing` once they are back and share the report it writes.
+   Pair with **both** earbuds out of the case, so that both learn the new pairing.
 
 To have it happen by itself whenever the earbuds connect:
 
@@ -54,8 +55,9 @@ To have it happen by itself whenever the earbuds connect:
 This copies `../spec/profiles/my-settings.toml` to `~/.config/railanc/profile.toml` and installs a
 systemd **user** service (`railanc-watch`). The service starts at login, listens for
 BlueZ's "connected" signal, waits 5 seconds, then applies the profile, retrying up to 3
-times. If the earbuds already hold your EQ, nothing is rewritten (or the stored curve is
-just re-selected). The buttons are always rewritten, because the earbuds can't report them.
+times. If the earbuds already hold your settings, nothing is rewritten (or the stored curve is
+just re-selected). With one earbud in use, that one gets the settings; the service looks 1, 5 and
+15 minutes later whether the second one has joined.
 Watch it work with `journalctl --user -u railanc-watch -f`.
 
 ## What works on real earbuds (tested 2026-12-12)
@@ -65,7 +67,7 @@ Watch it work with `journalctl --user -u railanc-watch -f`.
 | Status read (chip, battery, noise mode, EQ) | works |
 | EQ presets (music, bass, podcast) | works (voice prompt confirms) |
 | Custom 5-band EQ | works; survives the case; coefficients identical to the app's |
-| Touch controls | works (written whole; the earbuds can't report them back) |
+| Touch controls | works (written whole) |
 | Noise cancelling on / off | works |
 | Stay-Aware | **not working**: the earbuds refuse the commands tried so far |
 | Noise strength | read only; writing is disabled until its format is confirmed |

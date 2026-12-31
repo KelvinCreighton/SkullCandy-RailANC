@@ -8,11 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 /** The result of the last apply, shown on the screen and the tile. */
-data class LastResult(
-    val time: Long, val ok: Boolean, val text: String, val trigger: String,
-    /** It fell short only because one earbud is in use: shown on the screen, but no notification. */
-    val oneEarbud: Boolean = false,
-)
+data class LastResult(val time: Long, val ok: Boolean, val text: String, val trigger: String)
 
 /**
  * What RailANC remembers: the earbuds' address, whether auto-apply is on, the last result, and the profile.
@@ -41,6 +37,31 @@ class Store(private val context: Context) {
     fun setStartBlocked(on: Boolean) {
         prefs.edit().putBoolean("start_blocked", on).apply()
         _startBlocked.value = on
+    }
+
+    /** Whether the last apply reached one earbud only, so the other still has to get its settings. */
+    var onlyOne: Boolean
+        get() = prefs.getBoolean("only_one", false)
+        set(v) = prefs.edit().putBoolean("only_one", v).apply()
+
+    /** The buttons last sent with both earbuds in use, as text; null when unsure. */
+    var buttonsOnBoth: String?
+        get() = prefs.getString("buttons_on_both", null)
+        set(v) = prefs.edit().putString("buttons_on_both", v).apply()
+
+    /** The earbuds have refused to say which pairings they hold (the Rail ANC does): no use asking each time. */
+    var keysRefused: Boolean
+        get() = prefs.getBoolean("keys_refused", false)
+        set(v) = prefs.edit().putBoolean("keys_refused", v).apply()
+
+    /** When an earbud was last found back on factory settings, and which; until the person dismisses it. */
+    private val _reset = MutableStateFlow(prefs.getString("reset_bud", null)?.let { it to prefs.getLong("reset_time", 0) })
+    val reset: StateFlow<Pair<String, Long>?> = _reset
+
+    fun setReset(bud: String?) {
+        val now = System.currentTimeMillis()
+        prefs.edit().putString("reset_bud", bud).putLong("reset_time", now).apply()
+        _reset.value = bud?.let { it to now }
     }
 
     private val _last = MutableStateFlow(

@@ -1,7 +1,6 @@
 package io.github.kelvincreighton.railanc
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -12,9 +11,9 @@ import io.github.kelvincreighton.railanc.ui.MainActivity
 import kotlinx.coroutines.launch
 
 /**
- * Applies the profile, as a short foreground service: Android shows "Applying your earbud settings…" for the few
- * seconds it takes, then the service stops and the notification goes away. Started when the earbuds connect
- * (ConnectReceiver), from the tile, or from the "tap to retry" notification. Nothing runs in between.
+ * Applies the profile, as a short foreground service. Android requires a notification for one, but RailANC doesn't ask
+ * for the permission to show it: results and problems are on the screen and the tile only. Started when the earbuds
+ * connect (ConnectReceiver) or from the tile. Nothing runs in between.
  */
 class ApplyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -33,8 +32,6 @@ class ApplyService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
-            val nm = getSystemService(NotificationManager::class.java)
-            if (r.ok || r.oneEarbud) nm.cancel(NOTIFY_PROBLEM) else if (trigger != "screen") nm.notify(NOTIFY_PROBLEM, problem(this@ApplyService, r.text))
             ApplyTileService.refresh(this@ApplyService)
         }
         return START_NOT_STICKY
@@ -43,8 +40,6 @@ class ApplyService : Service() {
     companion object {
         private const val EXTRA_TRIGGER = "trigger"
         private const val NOTIFY_APPLYING = 1
-        private const val NOTIFY_PROBLEM = 2
-        private const val NOTIFY_BLOCKED = 3
 
         /** Starts an apply. Returns false when Android doesn't allow a start from the background right now. */
         fun start(context: Context, trigger: String): Boolean = try {
@@ -59,49 +54,13 @@ class ApplyService : Service() {
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
 
-        /** Auto-apply is on, but Android refused to let it start. */
-        fun notifyBlocked(context: Context) {
-            val text = "Android didn't let RailANC send your settings when the earbuds connected. Tap, then choose Link to earbuds."
-            context.getSystemService(NotificationManager::class.java).notify(
-                NOTIFY_BLOCKED,
-                Notification.Builder(context, RailApp.CHANNEL_PROBLEMS)
-                    .setSmallIcon(R.drawable.ic_earbuds)
-                    .setContentTitle("Your earbud settings weren't sent")
-                    .setContentText(text)
-                    .setStyle(Notification.BigTextStyle().bigText(text))
-                    .setContentIntent(openApp(context))
-                    .setOnlyAlertOnce(true)
-                    .setAutoCancel(true)
-                    .build(),
-            )
-        }
-
-        fun clearBlocked(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTIFY_BLOCKED)
-
         private fun progress(context: Context): Notification =
             Notification.Builder(context, RailApp.CHANNEL_APPLY)
                 .setSmallIcon(R.drawable.ic_earbuds)
                 .setContentTitle("Applying your earbud settings…")
                 .setContentIntent(openApp(context))
                 .setOngoing(true)
-                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
                 .build()
-
-        private fun problem(context: Context, reason: String): Notification {
-            val text = reason.trimEnd('.') + ". Tap to retry."
-            val retry = PendingIntent.getForegroundService(
-                context, 1, Intent(context, ApplyService::class.java).putExtra(EXTRA_TRIGGER, "retry"),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            return Notification.Builder(context, RailApp.CHANNEL_PROBLEMS)
-                .setSmallIcon(R.drawable.ic_earbuds)
-                .setContentTitle("Couldn't apply your earbud settings")
-                .setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text))
-                .setContentIntent(retry)
-                .addAction(Notification.Action.Builder(null, "Open RailANC", openApp(context)).build())
-                .setAutoCancel(true)
-                .build()
-        }
     }
 }

@@ -79,7 +79,7 @@ def run_steps(rail, steps, tmp: Path) -> None:
         do = st["do"]
         if do == "apply":
             profile.apply(rail, read_toml(SPEC / "profiles" / st["profile"]), tmp, say=lambda s: None,
-                          force=st.get("force", False))
+                          force=st.get("force", False), buttons_known=st.get("buttons_known", False))
         elif do == "status":
             rail.status()
         elif do == "pairing":
@@ -113,6 +113,9 @@ def conversations() -> dict[str, str]:
                 sim = RailSim(real_state_bud(), real_state_bud())
                 sim.partner.address = bytes(range(2, 8))
                 sim.partner.link_keys = sim.partner.link_keys[:1]
+            elif c.get("start") == "right-alone-reset":  # 2026-12-31: one earbud in use, back on factory settings
+                sim = RailSim(real_state_bud(), None)
+                sim.agent.group, sim.agent.only_side = 1, 2
             elif c.get("start") == "other-flat":  # the 2026-12-29 fault: only the connected earbud has the curve
                 sim = RailSim(real_state_bud(), real_state_bud())
                 curve = device.CustomEq([-12.0] * 5)

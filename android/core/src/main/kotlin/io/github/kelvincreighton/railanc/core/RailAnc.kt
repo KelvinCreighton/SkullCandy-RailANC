@@ -10,7 +10,8 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-class RailException(message: String) : Exception(message)
+/** [status]: what the earbuds answered when they refused something, if they did. */
+class RailException(message: String, val status: Int? = null) : Exception(message)
 
 /** Rail ANC facts, from the Skullcandy app (see docs/PROTOCOL.md). */
 object Rail {
@@ -222,6 +223,17 @@ class EqBackup(val chip: String, val time: String, val group: Int, val connected
     }
 }
 
+/** What an earbud answers when asked to set the buttons of the side that isn't in use. */
+const val STATUS_ABSENT = 0xFE
+
+/** The custom curve (EF00) of an earbud that has gone back to factory settings; see FACTORY_EQ_UI in linux/railanc/device.py. */
+val FACTORY_EQ_UI: ByteArray = (
+        "000000000001027017000000000000C11900005B0000000102A861000000000000516B00005B0000000102A0860100000000" +
+        "0042AD01005B0000000102801A06000000000008B506005B0000000102804F120000000000191F14005B0000000002A08601" +
+        "000000000050C30000C80000000002400D030000000000A0860100C80000000002801A060000000000400D0300C800000000" +
+        "0200350C0000000000801A0600C80000000002006A18000000000000350C00C8000000"
+    ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
 class RailAnc(val s: Session) {
     var chipName: String? = null
         private set
@@ -234,12 +246,18 @@ class RailAnc(val s: Session) {
     /** True once the connected earbud has said that no other earbud is there. Asks nothing itself. */
     var alone = false
         private set
+
+    /** Was the connected / the other earbud on factory settings when [holdsCustom] last looked? */
+    var connectedFactory = false
+        private set
+    var otherFactory = false
+        private set
     var awareFilter = Rail.AWARE_FILTER
     var awareType = Rail.AWARE_TYPE
 
     private fun ok(p: Packet?, what: String): Packet {
         if (p == null) throw RailException("no answer from the earbuds to $what")
-        if (p.status != 0 && p.status != -1) throw RailException("the earbuds refused $what (status ${p.status})")
+        if (p.status != 0 && p.status != -1) throw RailException("the earbuds refused $what (status ${p.status})", p.status)
         return p
     }
 
@@ -458,11 +476,13 @@ class RailAnc(val s: Session) {
         readChip()
         curve.chip = family ?: "AB1562"
         val coefKey = keys.third + Race.PEQ_CUSTOM_OFFSET
+        if (relayed) otherFactory = false else connectedFactory = false
         val path = readPath(0, relayed)
         if (path.records.none { it.custom && it.offset == 0 }) return false
         val n = 5 + 18 * Rail.EQ_BANDS_HZ.size
         val ui = nvRead(Race.PEQ_UI_DATA, relayed = relayed)
         val want = curve.uiData()
+        ui.contentEquals(FACTORY_EQ_UI).let { if (relayed) otherFactory = it else connectedFactory = it }
         // on/off and gain of each band (the app rounds the bandwidth field differently, so not every byte)
         if (ui.size < n) return false
         for (at in 5 until n step 18) if (ui[at] != want[at] || i32(ui, at + 6) != i32(want, at + 6)) return false
@@ -486,9 +506,12 @@ class RailAnc(val s: Session) {
         writeCustomEq(curve)
     }
 
-    /** Write to the other earbud (relayed) first, then the connected one, as Airoha's SDK does. */
+    /**
+     * Write to the other earbud (relayed) first, then the connected one, as Airoha's SDK does. With one earbud in use
+     * only that one is written; the other is put right when it is back ([otherHoldsCustom]).
+     */
     private fun both(packet: Packet, what: String) {
-        ok(s.requestRelayed(needPartner(), packet), "$what (other earbud)")
+        if (!alone) ok(s.requestRelayed(needPartner(), packet), "$what (other earbud)")
         ok(s.request(packet), what)
     }
 
@@ -515,7 +538,7 @@ class RailAnc(val s: Session) {
         val rt = curve.realtime()
         val ui = curve.uiData()
         val peak = curve.peak100()
-        needPartner()
+        if (readPartner() == null && !alone) needPartner() // it didn't say: stop before writing anything
 
         // 1. sync the curve to the firmware UI (no answer awaited) and apply it live
         s.send(Packet(Race.PEQ_SYNC_UI, ui + le32(peak)))
@@ -554,8 +577,9 @@ class RailAnc(val s: Session) {
     /**
      * Write one earbud's whole key map (the app always writes all four gestures). Gestures not in [changes] keep
      * what the earbuds report, or the factory default (the Rail ANC doesn't report its map). Returns the map written.
+     * [trustRead]: skip the write when the earbuds report that very map, to spare their memory.
      */
-    fun setButtons(side: String, changes: Map<String, String>): Map<String, String> {
+    fun setButtons(side: String, changes: Map<String, String>, trustRead: Boolean = false): Map<String, String> {
         val s0 = Rail.BUTTON_SIDES[side] ?: throw RailException("side must be left or right")
         for ((g, a) in changes) {
             if (g !in Rail.BUTTON_GESTURES || a !in Rail.BUTTON_ACTIONS) throw RailException("unknown gesture or action: $g=$a")
@@ -563,7 +587,7 @@ class RailAnc(val s: Session) {
         val now = Rail.buttonNames(buttons(s0))
         val full = linkedMapOf<String, String>()
         for (g in Rail.BUTTON_GESTURES.keys) full[g] = changes[g] ?: now[g] ?: Rail.BUTTON_DEFAULTS.getValue(g)
-        ok(s.request(Rail.buttonsFrame(side, full)), "setting the $side buttons")
+        if (!(trustRead && full == now)) ok(s.request(Rail.buttonsFrame(side, full)), "setting the $side buttons")
         return full
     }
 }

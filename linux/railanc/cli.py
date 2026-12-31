@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -158,10 +159,17 @@ def bluez_state(address: str) -> str:
     return ", ".join(f"{k} {v}" for k, v in got) or "NOT in this computer's list"
 
 
-def note_earbud_memory(rail: RailAnc) -> list[str]:
-    """Ask the earbuds what they remember, and write it down. Never makes the command around it fail."""
+def note_earbud_memory(rail: RailAnc, again: bool = True) -> list[str]:
+    """Ask the earbuds what they remember, and write it down. Never makes the command around it fail.
+    again=False: don't bother earbuds that have refused before (the Rail ANC does)."""
+    refused = STATE_DIR / "pairing-keys-refused"
+    if refused.exists() and not again:
+        return []
     try:
-        lines = pairing.read_memory(rail, pairing_salt()).lines()
+        memory = pairing.read_memory(rail, pairing_salt())
+        lines = memory.lines()
+        if memory.connected.keys_note.startswith("refused"):
+            refused.touch()
     except (BtError, RailError, OSError) as e:
         lines = [f"could not read the earbuds' pairing memory: {e}"]
     for line in lines:
@@ -445,9 +453,24 @@ def cmd_apply(args) -> int:
     sess, _ = open_session(args)
     with sess:
         rail = make_rail(sess)
-        ok = profile.apply(rail, prof, STATE_DIR / "backups", force=getattr(args, "force", False))
-        note_earbud_memory(rail)
-    print("Done." if ok else "Some settings were not applied (see above).")
+        report, buttons = profile.Report(), json.dumps(profile.buttons_by_side(prof), sort_keys=True)
+        known = STATE_DIR / "buttons-on-both"  # the map last sent with both earbuds in use
+        ok = profile.apply(rail, prof, STATE_DIR / "backups", force=getattr(args, "force", False), report=report,
+                           buttons_known=known.exists() and known.read_text() == buttons)
+        if report.alone or not ok:
+            known.unlink(missing_ok=True)
+        else:
+            known.write_text(buttons)
+        for bud in report.reset:
+            pairing_note(f"THE {bud.upper()} EARBUD HAD GONE BACK TO FACTORY SETTINGS (put right: {'yes' if ok else 'no'}). "
+                         "It has probably forgotten its pairings too")
+        if report.alone:
+            pairing_note(f"  one earbud in use: {report.side or 'which one is unknown'}")
+        note_earbud_memory(rail, again=False)
+    args.alone = report.alone
+    if report.reset:
+        print("An earbud had been reset. If a device asks to pair again, take both earbuds out of the case first.")
+    print("Some settings were not applied (see above)." if not ok else "Done (one earbud in use)." if report.alone else "Done.")
     return 0 if ok else 1
 
 
@@ -477,16 +500,28 @@ def _connect_events(address: str, interval: float):
             while True:
                 time.sleep(interval)
                 now = is_connected(address)
-                if now and not was:
-                    yield "connected"
+                if now != was:
+                    yield "connected" if now else "disconnected"
                 was = now
         for line in proc.stdout:
             diary(line)
+            if dev in line and "'Connected': <false>" in line:
+                yield "disconnected"
             if dev in line and "'Connected': <true>" in line:
                 yield "connected"
         proc.wait()
         print("lost the Bluetooth event stream (Bluetooth restarted?); reconnecting in 5 s", flush=True)
         time.sleep(5)
+
+
+# After an apply with one earbud in use: when to look whether the second one has joined (nothing announces that).
+SECOND_EARBUD_AFTER = (60, 300, 900)
+
+
+def second_earbud_joined(args) -> bool:
+    sess, _ = open_session(args)
+    with sess:
+        return make_rail(sess).read_partner() is not None
 
 
 def cmd_watch(args) -> int:
@@ -495,27 +530,59 @@ def cmd_watch(args) -> int:
     if not Path(args.profile).exists():
         raise SystemExit(f"No profile at {args.profile}")
     print(f"railanc {__version__}: watching {address}; your profile is applied each time the earbuds connect.", flush=True)
+    talking = threading.Lock()  # one conversation with the earbuds at a time
+    gone = threading.Event()  # set when this connection ends, which stops its look-outs
+
+    def look_out(gone: threading.Event) -> None:
+        waited = 0
+        for at in SECOND_EARBUD_AFTER:
+            if gone.wait(at - waited):
+                return
+            waited = at
+            try:
+                with talking:
+                    if gone.is_set() or not is_connected(address):
+                        return
+                    if second_earbud_joined(args):
+                        print(f"{time.strftime('%H:%M:%S')} the second earbud joined; applying", flush=True)
+                        if cmd_apply(args) == 0 and not args.alone:
+                            return
+            except (BtError, RailError, SystemExit, OSError) as e:
+                print(f"  looking for the second earbud: {e}", flush=True)
+
     last = 0.0
     for why in _connect_events(address, args.interval):
-        if time.monotonic() - last < 20:  # one apply per connection, even if BlueZ repeats the signal
+        if why == "disconnected":
+            gone.set()
+            last = 0.0  # the next connect is a new one, however soon it comes
             continue
+        if last and time.monotonic() - last < 20:  # one apply per connection, even if BlueZ repeats the signal
+            continue
+        gone.set()
+        gone = threading.Event()
         pairing_note(f"earbuds {why}: this computer has: {bluez_state(address)}")
         print(f"{time.strftime('%H:%M:%S')} earbuds {why}; applying in {args.delay:g} s", flush=True)
         time.sleep(args.delay)  # let the audio link settle first
+        args.alone = False
         for attempt in range(1, 4):
             if not is_connected(address):
                 print("  earbuds disconnected again; skipping", flush=True)
                 break
             try:
-                if cmd_apply(args) == 0:
+                with talking:
+                    done = cmd_apply(args) == 0
+                if done:
+                    if args.alone:
+                        threading.Thread(target=look_out, args=(gone,), daemon=True).start()
                     break
                 print(f"  attempt {attempt} failed", flush=True)
-                time.sleep(5)
             except (BtError, RailError, SystemExit, OSError) as e:
                 print(f"  attempt {attempt} failed: {e}", flush=True)
+            if attempt < 3:
                 time.sleep(5)
         last = time.monotonic()
         sys.stdout.flush()
+    return 0
 
 
 def cmd_restore(args) -> int:

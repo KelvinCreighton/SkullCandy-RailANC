@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
-import io.github.kelvincreighton.railanc.ApplyService
 import io.github.kelvincreighton.railanc.Bt
 import io.github.kelvincreighton.railanc.CompanionLink
 import io.github.kelvincreighton.railanc.PairingLog
@@ -61,6 +60,7 @@ class MainActivity : ComponentActivity() {
                     val st by app.earbuds.state.collectAsState()
                     val last by app.store.last.collectAsState()
                     val autoApply by app.store.autoApply.collectAsState()
+                    val reset by app.store.reset.collectAsState()
                     val blocked by app.store.startBlocked.collectAsState()
                     val profile by app.store.profile.collectAsState()
                     var showDevices by remember { mutableStateOf(false) }
@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                         override fun forceApply() { app.scope.launch { app.earbuds.apply("force", force = true) } }
                         override fun changeProfile(p: Profile, part: Profile) = app.earbuds.changeProfile(p, part)
                         override fun startWith(p: Profile) = app.store.saveProfile(p)
+                        override fun dismissReset() = app.store.setReset(null)
                         override fun setNoise(mode: String) = app.earbuds.setNoise(mode)
                         override fun importProfile() = importLauncher.launch(arrayOf("*/*"))
                         override fun exportProfile() = exportLauncher.launch("railanc-profile.toml")
@@ -132,7 +133,7 @@ class MainActivity : ComponentActivity() {
 
                     androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
                         Screen(
-                            st = st, last = last, autoApply = autoApply, blocked = blocked, profile = profile,
+                            st = st, last = last, reset = reset, autoApply = autoApply, blocked = blocked, profile = profile,
                             builtIns = app.store.builtInProfiles(), loadBuiltIn = app.store::builtInProfile, factory = Store.FACTORY,
                             version = pi.versionName ?: "",
                             selfCheck = app.earbuds::selfCheckResult,
@@ -149,7 +150,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         rail.earbuds.screenVisible = true
-        if (!rail.store.startBlocked.value) ApplyService.clearBlocked(this)
         rail.scope.launch { PairingLog.snapshot(this@MainActivity, "RailANC opened", always = true) }
         rail.scope.launch { rail.earbuds.refresh() }
     }
@@ -161,12 +161,11 @@ class MainActivity : ComponentActivity() {
 
     private fun linkDone() {
         rail.store.setStartBlocked(false)
-        ApplyService.clearBlocked(this)
         toast("Linked. Your settings will be sent the next time the earbuds connect.")
     }
 
     private fun askPermissions() =
-        permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS))
+        permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
 
     @SuppressLint("MissingPermission")
     private fun pairedNames(): List<Pair<String, String>> = Bt.paired(this).map { it.address to (it.name ?: it.address) }

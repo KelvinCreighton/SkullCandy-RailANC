@@ -5,6 +5,15 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [protocol] One earbud in use: it now gets the whole profile. Before, a custom EQ needed both, and that failure
+  skipped the touch controls too, so an earbud that had lost its settings got nothing. Not yet confirmed on real earbuds.
+- [protocol] A failed step no longer stops the rest of an apply. The earbud that isn't in use is not a failure.
+- [protocol] An earbud found back on factory settings is recognized, put right and noted in the pairing diary.
+- [protocol] Fewer writes to the earbuds' memory: touch controls that both earbuds already have are not sent again.
+- [android] 0.1.7, [linux] 0.1.4: reconnecting within 20 seconds no longer skips the apply; a second earbud that joins
+  later gets its settings too (looked for 1, 5 and 15 minutes after an apply that reached only one).
+- [android] No more alerts: results, problems and resets are shown in the app and on the tile only, and the app no longer
+  asks for the notification permission. Error names in the log are readable.
 - [android] 0.1.6: no notification when settings were only partly applied because one earbud is in use; the app still
   shows it.
 - [android] 0.1.5: auto-apply no longer needs the companion link: Android's connect event already allows it, and
