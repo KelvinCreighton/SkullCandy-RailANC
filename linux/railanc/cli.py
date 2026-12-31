@@ -469,7 +469,8 @@ def cmd_apply(args) -> int:
         note_earbud_memory(rail, again=False)
     args.alone = report.alone
     if report.reset:
-        print("An earbud had been reset. If a device asks to pair again, take both earbuds out of the case first.")
+        print("An earbud had been reset, so it has probably forgotten its pairings too. To avoid repeated pairing requests, "
+              "take both earbuds out and keep them connected for about 10 seconds.")
     print("Some settings were not applied (see above)." if not ok else "Done (one earbud in use)." if report.alone else "Done.")
     return 0 if ok else 1
 
@@ -514,14 +515,19 @@ def _connect_events(address: str, interval: float):
         time.sleep(5)
 
 
-# After an apply with one earbud in use: when to look whether the second one has joined (nothing announces that).
-SECOND_EARBUD_AFTER = (60, 300, 900)
+# After an apply with one earbud in use: when (seconds) to look whether the second one is there too. The first time
+# railanc keeps listening for a while, because the earbuds announce a join, but only on an open control channel; it
+# isn't held longer than that, because nothing else can use it meanwhile.
+SECOND_EARBUD_AFTER = (2, 60, 300, 900)
+LISTEN_FOR = 30
+JOIN_SETTLE = 5  # an earbud still refused its buttons 2 s after joining (2026-12-31)
 
 
-def second_earbud_joined(args) -> bool:
+def second_earbud_joined(args, listen: float, stop) -> bool:
     sess, _ = open_session(args)
     with sess:
-        return make_rail(sess).read_partner() is not None
+        rail = make_rail(sess)
+        return rail.read_partner() is not None or (listen > 0 and rail.partner_joins(listen, stop))
 
 
 def cmd_watch(args) -> int:
@@ -534,17 +540,19 @@ def cmd_watch(args) -> int:
     gone = threading.Event()  # set when this connection ends, which stops its look-outs
 
     def look_out(gone: threading.Event) -> None:
-        waited = 0
-        for at in SECOND_EARBUD_AFTER:
-            if gone.wait(at - waited):
+        start = time.monotonic()
+        for n, at in enumerate(SECOND_EARBUD_AFTER):
+            if gone.wait(max(0.0, start + at - time.monotonic())):
                 return
-            waited = at
             try:
                 with talking:
                     if gone.is_set() or not is_connected(address):
                         return
-                    if second_earbud_joined(args):
+                    if second_earbud_joined(args, LISTEN_FOR if n == 0 else 0, gone.is_set):
+                        pairing_note("the second earbud joined")
                         print(f"{time.strftime('%H:%M:%S')} the second earbud joined; applying", flush=True)
+                        if gone.wait(JOIN_SETTLE):
+                            return
                         if cmd_apply(args) == 0 and not args.alone:
                             return
             except (BtError, RailError, SystemExit, OSError) as e:

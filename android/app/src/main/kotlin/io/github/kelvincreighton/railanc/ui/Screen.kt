@@ -151,7 +151,7 @@ fun EarbudsCard(st: EarbudsState, last: LastResult?, reset: Pair<String, Long>?,
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "$bud had reset to factory settings (${DateUtils.formatDateTime(LocalContext.current, time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)}). " +
-                        "Pairings were probably lost too. If a device asks to pair again, take both earbuds out of the case first.",
+                        "Its pairings were probably lost too. To avoid repeated pairing requests, take both earbuds out and keep them connected for about 10 seconds.",
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(onClick = a::dismissReset) { Text("OK") }

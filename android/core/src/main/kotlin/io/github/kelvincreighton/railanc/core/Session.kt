@@ -19,7 +19,10 @@ fun interface Clock {
     fun now(): Long
 }
 
-class BtException(message: String) : IOException(message)
+open class BtException(message: String) : IOException(message)
+
+/** The control channel was open and then went away: the earbuds disconnected, not another app in the way. */
+class LinkLostException(message: String) : BtException(message)
 
 class Session(
     private val link: Link,
@@ -39,7 +42,7 @@ class Session(
 
     private fun pump(timeoutMs: Long) {
         val data = link.read(maxOf(0L, timeoutMs)) ?: return
-        if (data.isEmpty()) throw BtException("the earbuds closed the connection")
+        if (data.isEmpty()) throw LinkLostException("the earbuds closed the connection")
         for (p in parser.feed(data)) {
             note("RX ${p.describe()}")
             pending.add(p)

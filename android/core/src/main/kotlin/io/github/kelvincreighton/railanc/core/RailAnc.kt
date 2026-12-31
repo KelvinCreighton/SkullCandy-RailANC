@@ -289,13 +289,29 @@ class RailAnc(val s: Session) {
             partnerChecked = true
             val p = s.request(Packet(Race.RELAY_DST))
             if (p != null) {
-                val d = p.payload
-                partner = (0 until d.size - 1 step 2).map { d.copyOfRange(it, it + 2) }
-                    .firstOrNull { it[0].toInt() == Race.PEQ_PARTNER_DST }
+                partner = partnerIn(p)
                 alone = partner == null
             }
         }
         return partner
+    }
+
+    private fun partnerIn(p: Packet): ByteArray? {
+        val d = p.payload
+        return (0 until d.size - 1 step 2).map { d.copyOfRange(it, it + 2) }.firstOrNull { it[0].toInt() == Race.PEQ_PARTNER_DST }
+    }
+
+    /** Listen until the connected earbud announces that the other one has joined it (seen 2026-12-31). */
+    fun partnerJoins(ms: Long, stop: () -> Boolean = { false }): Boolean {
+        repeat(maxOf(1, (ms / 250).toInt())) {
+            if (stop()) return false
+            if (s.waitFor(250) { it.type == Race.TYPE_INDICATION && it.id == Race.RELAY_DST && partnerIn(it) != null } != null) {
+                partnerChecked = false // ask again who is there
+                alone = false
+                return true
+            }
+        }
+        return false
     }
 
     private fun needPartner(): ByteArray = readPartner()

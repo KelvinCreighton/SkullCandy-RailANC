@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import io.github.kelvincreighton.railanc.core.BtException
 import io.github.kelvincreighton.railanc.core.Link
+import io.github.kelvincreighton.railanc.core.LinkLostException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -48,7 +49,7 @@ class BtLink private constructor(private val socket: BluetoothSocket) : Link {
             socket.outputStream.write(data)
             socket.outputStream.flush()
         } catch (e: IOException) {
-            throw BtException("connection to the earbuds dropped: ${e.message}")
+            throw LinkLostException("connection to the earbuds dropped: ${e.message}")
         }
     }
 

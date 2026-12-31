@@ -28,11 +28,15 @@ class ApplyService : Service() {
             } catch (e: Exception) {
                 app.logs.note("apply failed unexpectedly: ${e.javaClass.simpleName}: ${e.message}")
                 LastResult(System.currentTimeMillis(), false, "Something went wrong (see Share log)", trigger)
-            } finally {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
             }
             ApplyTileService.refresh(this@ApplyService)
+            try {
+                if (r.ok) app.earbuds.serveSecondEarbud()
+            } catch (e: Exception) {
+                app.logs.note("looking for the second earbud failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            ApplyTileService.refresh(this@ApplyService)
+            if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE) // unless a newer connect needs the service
         }
         return START_NOT_STICKY
     }

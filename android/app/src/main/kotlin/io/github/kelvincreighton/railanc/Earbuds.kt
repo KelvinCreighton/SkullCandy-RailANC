@@ -17,6 +17,7 @@ import io.github.kelvincreighton.railanc.core.Session
 import io.github.kelvincreighton.railanc.core.applyProfile
 import io.github.kelvincreighton.railanc.core.hex
 import io.github.kelvincreighton.railanc.core.le32
+import io.github.kelvincreighton.railanc.core.LinkLostException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,13 +26,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class Conn { UNKNOWN, NO_PERMISSION, BLUETOOTH_OFF, NOT_CHOSEN, DISCONNECTED, CONNECTED, BUSY }
 
@@ -103,8 +104,25 @@ class Earbuds(private val context: Context, private val store: Store, private va
         return null to d
     }
 
-    private suspend fun <T> withRail(label: String, working: String, block: (RailAnc) -> T): T = mutex.withLock {
-        withContext(Dispatchers.IO) {
+    /** How many want the control channel now: whoever only listens on it makes way. */
+    private val wanted = AtomicInteger()
+
+    private suspend fun <T> withRail(label: String, working: String?, block: (RailAnc) -> T): T {
+        wanted.incrementAndGet()
+        try {
+            mutex.lock()
+        } finally {
+            wanted.decrementAndGet()
+        }
+        return try {
+            talk(label, working, block)
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    private suspend fun <T> talk(label: String, working: String?, block: (RailAnc) -> T): T {
+        return withContext(Dispatchers.IO) {
             val d = device() ?: throw RailException("no earbuds chosen")
             _state.update { it.copy(working = working) }
             logs.begin(label)
@@ -125,10 +143,12 @@ class Earbuds(private val context: Context, private val store: Store, private va
 
     /** Turns a failure into the connection state and a plain-words problem. */
     private suspend fun failed(e: Exception, d: BluetoothDevice) {
+        if (e is BtException) delay(1000) // the channel goes first: Android needs a moment to notice a disconnect
         val connected = Bt.isConnected(context, d)
-        val conn = if (e is BtException && connected) Conn.BUSY else if (connected) Conn.CONNECTED else Conn.DISCONNECTED
+        val conn = if (e is BtException && e !is LinkLostException && connected) Conn.BUSY else if (connected) Conn.CONNECTED else Conn.DISCONNECTED
         val text = when {
             !connected -> "The earbuds aren't connected."
+            e is LinkLostException -> "The connection to the earbuds dropped. Tap Retry."
             e is BtException -> "The earbuds' control channel is busy. If the Skullcandy app is open, close it, then tap Retry."
             else -> e.message ?: e.javaClass.simpleName
         }
@@ -222,15 +242,41 @@ class Earbuds(private val context: Context, private val store: Store, private va
         else -> "the earbuds aren't connected"
     }
 
-    /** Whether the second earbud is in use too; null when the earbuds can't be asked now. */
-    suspend fun bothInUse(): Boolean? {
+    /**
+     * Whether the second earbud is in use too; null when the earbuds can't be asked now. [listenMs]: if it isn't, keep
+     * the channel open that long to hear it join, but let go as soon as something else wants it or this connection ends.
+     */
+    suspend fun bothInUse(listenMs: Long = 0): Boolean? {
+        val mine = connection
         val (conn, d) = basics()
         if (conn != null || d == null || !Bt.isConnected(context, d)) return null
         return try {
-            withRail("second-earbud", "Checking the earbuds…") { it.readPartner() != null }
+            withRail("second-earbud", null) { rail ->
+                rail.readPartner() != null || listenMs > 0 && rail.partnerJoins(listenMs) { wanted.get() > 0 || mine != connection }
+            }
         } catch (e: Exception) {
             if (e is RailException || e is BtException) null else throw e
         }
+    }
+
+    /** After an apply that reached one earbud: the other often follows within seconds, so listen for it a while. */
+    suspend fun serveSecondEarbud() {
+        val mine = connection
+        val until = System.currentTimeMillis() + LISTEN_MS
+        while (store.onlyOne && store.autoApply.value && mine == connection) {
+            val left = until - System.currentTimeMillis()
+            if (left <= 0) return
+            if (bothInUse(left) ?: return) return applyJoined(mine)
+            delay(1000) // someone else needed the channel
+        }
+    }
+
+    /** The second earbud is there: give it its settings, once it has settled in. */
+    suspend fun applyJoined(mine: Int = connection) {
+        logs.note("the second earbud joined; applying")
+        logs.pairing("the second earbud joined")
+        delay(JOIN_SETTLE_MS)
+        if (mine == connection && store.onlyOne) apply("joined")
     }
 
     /** Applies the whole profile. [trigger]: connect, joined, tile, button, force. [force] rewrites the EQ even if it looks right. */
@@ -306,7 +352,12 @@ class Earbuds(private val context: Context, private val store: Store, private va
         connection++
         lastAutoApply = 0 // the next connect is a new one, however soon it comes
         SecondEarbudJob.cancel(context)
-        _state.update { it.copy(conn = Conn.DISCONNECTED, battery = emptyMap()) }
+        _state.update { it.copy(conn = Conn.DISCONNECTED, battery = emptyMap(), problem = null) }
+    }
+
+    private companion object {
+        const val LISTEN_MS = 30_000L
+        const val JOIN_SETTLE_MS = 5_000L // an earbud still refused its buttons 2 s after joining (2026-12-31)
     }
 
     /**

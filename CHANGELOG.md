@@ -5,6 +5,11 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [protocol] Confirmed on real earbuds (2026-12-31): a reset earbud used alone gets its settings back.
+- [android] 0.1.8, [linux] 0.1.5: a second earbud that joins within 30 seconds gets its settings at once: the earbuds
+  announce it. The checks after 1, 5 and 15 minutes stay for later joins.
+- [android] After a reset, the app says how to avoid repeated pairing requests. A dropped connection is no longer
+  reported as "busy".
 - [protocol] One earbud in use: it now gets the whole profile. Before, a custom EQ needed both, and that failure
   skipped the touch controls too, so an earbud that had lost its settings got nothing. Not yet confirmed on real earbuds.
 - [protocol] A failed step no longer stops the rest of an apply. The earbud that isn't in use is not a failure.

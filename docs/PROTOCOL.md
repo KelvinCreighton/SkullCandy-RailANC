@@ -182,3 +182,12 @@ time: group 1 (Music) runs, EF00 holds the flat curve `FACTORY_EQ_UI` (`linux/ra
 the button read answers with a status only. On 2026-12-31 Android also lost its pairing with such an earbud, three times
 within two minutes. **INFERRED**: the pairing keys go with the rest, and pairing again with one earbud out leaves the other
 with an old key. The cause is unknown (firmware, power loss, or a long touch on both sensors, the official reset gesture).
+
+### What happens when the second earbud joins (seen 2026-12-31)
+
+- The connected earbud announces it on an open control channel: indication `05 5D 08 00 00 0D 00 00 05 09 03 05`, the
+  same payload as the answer to `0D00` with two earbuds. About 2 s later the new one still refused its buttons (FE).
+- **They share data.** One second after the join, a freshly reset left earbud reported the right one's button map, which
+  had not been sent to it.
+- **INFERRED: they share the pairing key too.** With both reset, the phone asked to pair again and again while they were
+  used one at a time. After the first join there were no more requests, for either earbud alone or both together.

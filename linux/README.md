@@ -44,7 +44,7 @@ railanc buttons left single=volume_down double=play_pause hold=track_back
 3. Whenever the earbuds forget, run `railanc apply`. If one earbud sounds different from the other,
    `railanc apply --force` rewrites a custom EQ on both.
 4. If the earbuds need pairing again, run `railanc pairing` once they are back and share the report it writes.
-   Pair with **both** earbuds out of the case, so that both learn the new pairing.
+   After pairing, keep **both** earbuds out and connected for about 10 seconds, so that they share the pairing.
 
 To have it happen by itself whenever the earbuds connect:
 
@@ -56,8 +56,9 @@ This copies `../spec/profiles/my-settings.toml` to `~/.config/railanc/profile.to
 systemd **user** service (`railanc-watch`). The service starts at login, listens for
 BlueZ's "connected" signal, waits 5 seconds, then applies the profile, retrying up to 3
 times. If the earbuds already hold your settings, nothing is rewritten (or the stored curve is
-just re-selected). With one earbud in use, that one gets the settings; the service looks 1, 5 and
-15 minutes later whether the second one has joined.
+just re-selected). With one earbud in use, that one gets the settings; if the second one joins
+within 30 seconds the service hears it and gives it the same, and it looks again 1, 5 and 15 minutes later.
+While it listens, other `railanc` commands may report a busy channel.
 Watch it work with `journalctl --user -u railanc-watch -f`.
 
 ## What works on real earbuds (tested 2026-12-12)

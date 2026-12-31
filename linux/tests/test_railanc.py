@@ -481,9 +481,9 @@ class Watch(unittest.TestCase):
                     yield e
 
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.multiple(
-                cli, STATE_DIR=Path(tmp), PAIRING_LOG=Path(tmp) / "p.log", SECOND_EARBUD_AFTER=(0.05, 0.1), cmd_apply=apply,
+                cli, STATE_DIR=Path(tmp), PAIRING_LOG=Path(tmp) / "p.log", SECOND_EARBUD_AFTER=(0.05, 0.1), JOIN_SETTLE=0, cmd_apply=apply,
                 _connect_events=feed, resolve_target=lambda a: ("AA:BB:CC:DD:EE:FF", 18), is_connected=lambda a: True,
-                bluez_state=lambda a: "", second_earbud_joined=lambda a: joined), contextlib.redirect_stdout(io.StringIO()):
+                bluez_state=lambda a: "", second_earbud_joined=lambda *a: joined), contextlib.redirect_stdout(io.StringIO()):
             cli.cmd_watch(types.SimpleNamespace(profile=tmp, interval=1, delay=0))
         return len(applied)
 
@@ -495,6 +495,33 @@ class Watch(unittest.TestCase):
         self.assertEqual(2, self.watch(["connected", 0.4], alone=[True]))
         self.assertEqual(1, self.watch(["connected", 0.4], alone=[True], joined=False))
         self.assertEqual(1, self.watch(["connected", "disconnected", 0.4], alone=[True]))
+
+
+class PartnerJoins(unittest.TestCase):
+    """The announcement as the real earbuds sent it (2026-12-31), through the real session code."""
+    JOINED = bytes.fromhex("055D0800000D000005090305")
+
+    def setUp(self):
+        import socket
+        from railanc.transport import RaceSession
+        ours, self.buds = socket.socketpair()
+        self.sess = RaceSession("", 18)
+        self.sess.sock = ours
+        self.addCleanup(self.buds.close)
+        self.addCleanup(self.sess.close)
+        self.rail = device.RailAnc(self.sess)
+
+    def test_join_is_heard(self):
+        self.buds.send(self.JOINED)
+        self.assertTrue(self.rail.partner_joins(1))
+
+    def test_other_messages_and_silence_are_not_a_join(self):
+        self.buds.send(bytes.fromhex("055D03000100" "10") + bytes.fromhex("055D0600000D00000305"))
+        self.assertFalse(self.rail.partner_joins(0.5))
+
+    def test_it_stops_when_told(self):
+        self.buds.send(self.JOINED)
+        self.assertFalse(self.rail.partner_joins(1, stop=lambda: True))
 
 
 class PairingMemory(unittest.TestCase):

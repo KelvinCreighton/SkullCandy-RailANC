@@ -61,8 +61,9 @@ broadcast with a short permission to start a foreground service (`Util.getTempBr
 read in the Android 17 source). If Android refuses anyway, the app says so and offers the
 *companion device* link, which allows it too. With Bluetooth off, nothing ever runs.
 
-After an apply that reached one earbud only, both look again 1, 5 and 15 minutes later (`cmd_watch` / `SecondEarbudJob`),
-because nothing announces that the second one has joined. Neither version sends alerts.
+After an apply that reached one earbud only, both keep the channel open for 30 seconds to hear the second one join
+(`cmd_watch` / `Earbuds.serveSecondEarbud`), then look again 1, 5 and 15 minutes later (`SecondEarbudJob`). They don't
+listen longer, because only one app can hold the channel. Neither version sends alerts.
 
 Both versions apply a profile the same way (`profile.py` / `Profile.kt`):
 

@@ -10,8 +10,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * After an apply that reached one earbud only: looks 1, 5 and 15 minutes later whether the second one has joined
- * (nothing announces that), and gives it its settings. A second or two each, silently; ends when the earbuds disconnect.
+ * After an apply that reached one earbud only: looks 1, 5 and 15 minutes later whether the second one has joined, and
+ * gives it its settings. (The first 30 s are covered by Earbuds.serveSecondEarbud, which hears it join.) A second or two each, silently; ends when the earbuds disconnect.
  */
 class SecondEarbudJob : JobService() {
     private var work: Job? = null
@@ -20,11 +20,7 @@ class SecondEarbudJob : JobService() {
         val app = rail
         work = app.scope.launch {
             try {
-                val both = app.earbuds.bothInUse()
-                if (both == true && app.store.onlyOne) {
-                    app.logs.note("the second earbud joined; applying")
-                    app.earbuds.apply("joined")
-                }
+                if (app.store.onlyOne && app.earbuds.bothInUse() == true) app.earbuds.applyJoined()
                 // still alone, busy, or the apply failed: look again later
                 if (app.store.onlyOne) schedule(this@SecondEarbudJob, params.jobId - FIRST_ID + 1)
             } finally {

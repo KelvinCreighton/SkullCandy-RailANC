@@ -53,8 +53,9 @@ Then either:
 - When the earbuds connect, Android wakes RailANC. It waits 5 seconds for the audio link to settle,
   opens the earbuds' control channel, sends your settings (about 2 seconds; if both earbuds
   already hold them, nothing is written), closes the channel and exits.
-- With one earbud in use, that one gets your settings. RailANC looks 1, 5 and 15 minutes later whether
-  the second one has joined, and gives it the same.
+- With one earbud in use, that one gets your settings. If the second one joins within 30 seconds,
+  RailANC hears it and gives it the same; after that it looks again 1, 5 and 15 minutes later. While it
+  listens, the Skullcandy app can't connect; opening RailANC's own screen ends the listening.
 - It sends no alerts: the result is on the app's screen and on the tile.
 - With Bluetooth off, or the earbuds not connecting, it never runs.
 - Leave RailANC's battery setting on **Optimized** (the default). **Restricted** stops Android from
@@ -71,8 +72,9 @@ permission. That keeps it asleep until you need it again (then allow it again).
 ## If something goes wrong
 
 **"Your left earbud had reset to factory settings"**: earbuds sometimes do this by themselves, and we don't know why yet.
-RailANC has put the settings back, but a reset earbud has probably forgotten its pairings too. If a device asks to pair
-again, take **both** earbuds out of the case first, so that both learn the new pairing.
+RailANC has put the settings back, but a reset earbud has probably forgotten its pairings too. Pair once if asked, then
+take **both** earbuds out and keep them connected for about 10 seconds: they share the pairing when they join.
+Using a reset earbud alone before that can bring a new pairing request at every swap.
 
 Tap **Share log** and send the file. It holds the frames exchanged with the earbuds, in the same
 format as the Linux version's logs (no Bluetooth addresses), your current settings, and a pairing diary

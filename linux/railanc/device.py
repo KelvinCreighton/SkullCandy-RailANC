@@ -295,11 +295,27 @@ class RailAnc:
             self._partner_checked = True
             p = self.s.request(race.Packet(race.RELAY_DST))
             if p is not None:
-                d = p.payload
-                pairs = [d[i:i + 2] for i in range(0, len(d) - 1, 2)]
-                self.partner = next((x for x in pairs if x[0] == race.PEQ_PARTNER_DST), None)
+                self.partner = self._partner_in(p)
                 self.alone = self.partner is None
         return self.partner
+
+    @staticmethod
+    def _partner_in(p: race.Packet) -> bytes | None:
+        d = p.payload
+        return next((d[i:i + 2] for i in range(0, len(d) - 1, 2) if d[i] == race.PEQ_PARTNER_DST), None)
+
+    def partner_joins(self, seconds: float, stop=lambda: False) -> bool:
+        """Listen until the connected earbud announces that the other one has joined it (seen 2026-12-31)."""
+        def joined(p: race.Packet) -> bool:
+            return p.type == race.TYPE_INDICATION and p.id == race.RELAY_DST and self._partner_in(p) is not None
+
+        for _ in range(max(1, round(seconds / 0.25))):
+            if stop():
+                return False
+            if self.s.wait_for(joined, 0.25):
+                self._partner_checked = self.alone = False  # ask again who is there
+                return True
+        return False
 
     def _need_partner(self) -> bytes:
         dst = self.read_partner()
