@@ -524,6 +524,89 @@ class PartnerJoins(unittest.TestCase):
         self.assertFalse(self.rail.partner_joins(1, stop=lambda: True))
 
 
+class MemorySnapshot(unittest.TestCase):
+    ADDRESS = bytes.fromhex("AABBCCDDEEFF")
+    SECRET = bytes(range(0x30, 0x40))
+
+    def setUp(self):
+        from fake_earbuds import RailSim, real_state_bud, recording_session
+        from railanc import memory
+        self.memory = memory
+        self.buds = real_state_bud(), real_state_bud()
+        for b in self.buds:
+            b.nv[0x3A01] = self.ADDRESS[::-1] + self.SECRET
+        self.buds[1].nv[0x3A02] = b"\x07"
+        self.sess = recording_session(RailSim(*self.buds))
+        self.rail = device.RailAnc(self.sess)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file = Path(tmp.name) / "memory" / "entries.json"
+
+    def test_the_search_finds_entries_goes_on_after_a_stop_and_never_writes(self):
+        self.buds[0].nv[0x0005] = b"\x01"
+        self.buds[0].nv[0x0011] = b"\x02"
+        with unittest.mock.patch.object(self.memory, "LAST_KEY", 0x20):
+            i = self.memory.Index.load(self.file)
+            ask, left = self.sess.request, [0x10]
+
+            def drops(p, timeout=3.0):
+                left[0] -= 1
+                if left[0] < 0:
+                    raise OSError("gone")
+                return ask(p, timeout)
+
+            self.sess.request = drops
+            with self.assertRaises(OSError):
+                self.memory.search(self.rail, i)
+            self.sess.request = ask
+            i = self.memory.Index.load(self.file)
+            self.assertEqual((0x10, [5]), (i.next, i.keys))
+            self.memory.search(self.rail, i)
+            self.assertEqual([5, 0x11], self.memory.Index.load(self.file).keys)
+        self.assertEqual({race.NV_READ}, {p.id for p in self.buds[0].log})
+        self.assertEqual(0o600, self.file.stat().st_mode & 0o777)
+
+    def test_silence_is_not_taken_for_missing_entries(self):
+        i = self.memory.Index(self.file)
+        self.sess.request = lambda p, timeout=3.0: None
+        with self.assertRaises(device.RailError):
+            self.memory.search(self.rail, i)
+        self.assertEqual(0, self.memory.Index.load(self.file).next)
+
+    def test_the_report_shows_what_a_reset_changed_but_no_secrets(self):
+        keys = [race.PEQ_UI_DATA, 0x3A01, 0x3A02]
+        for b in self.buds:
+            b.nv[race.PEQ_UI_DATA] = device.CustomEq([-12.0] * 5).ui_data()
+        before = self.memory.take(self.rail, keys, "t1", "healthy")
+        self.buds[1].nv[race.PEQ_UI_DATA] = device.FACTORY_EQ_UI
+        del self.buds[1].nv[0x3A01]
+        after = self.memory.take(self.rail, keys, "t2")
+        after["buds"].reverse()  # the earbuds have swapped roles since
+        self.assertEqual([(1, 0), (0, 1)], self.memory.match(before["buds"], after["buds"]))
+        text = "\n".join(self.memory.report([before, after], b"salt", [self.ADDRESS]))
+        self.assertIn("connected earbud: 2 entries, ON FACTORY SETTINGS", text)
+        self.assertIn("other earbud: 2 entries, not on factory settings", text)
+        self.assertIn("connected earbud now, compared with t1 healthy: 2 entries changed", text)
+        self.assertIn("other earbud now, compared with t1 healthy: 0 entries changed", text)
+        self.assertRegex(text, r"3A01: 22 bytes, #\w{8}, HOLDS THIS COMPUTER'S ADDRESS  ->  absent")
+        for secret in (self.SECRET, self.ADDRESS, self.ADDRESS[::-1]):
+            for form in (secret.hex(), secret.hex(" "), secret.hex(":")):
+                self.assertNotIn(form.lower(), text.lower())
+
+    def test_quiet_sessions_write_no_frames(self):
+        import socket
+        from railanc.transport import RaceSession
+        ours, buds = socket.socketpair()
+        self.addCleanup(buds.close)
+        s = RaceSession("", 18)
+        s.sock = ours
+        self.addCleanup(s.close)
+        s.quiet = True
+        buds.send(race.Packet(race.NV_READ, race.le16(16) + self.SECRET, race.TYPE_RESPONSE).bytes())
+        self.assertEqual(self.SECRET, s.request(race.nv_read(0x3A01)).data)
+        self.assertEqual([], s.log_lines)
+
+
 class PairingMemory(unittest.TestCase):
     """Reading what the earbuds remember must never write a pairing secret down."""
 

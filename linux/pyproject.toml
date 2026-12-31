@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "railanc"
-version = "0.1.5"
+version = "0.1.6"
 description = "Control Skullcandy Rail ANC earbuds (EQ, noise cancelling, buttons) from Linux"
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }

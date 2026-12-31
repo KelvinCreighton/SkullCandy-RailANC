@@ -5,6 +5,8 @@ Entries are tagged **[protocol]** (affects what is sent to the earbuds, so both 
 
 ## Unreleased
 
+- [linux] 0.1.6: `railanc memory` saves everything in the earbuds' memory and reports what changed since the last time, to
+  find out what a reset does. It only reads; possible pairing keys stay on the computer. Not yet run on real earbuds.
 - [protocol] Confirmed on real earbuds (2026-12-31): a reset earbud used alone gets its settings back.
 - [android] 0.1.8, [linux] 0.1.5: a second earbud that joins within 30 seconds gets its settings at once: the earbuds
   announce it. The checks after 1, 5 and 15 minutes stay for later joins.

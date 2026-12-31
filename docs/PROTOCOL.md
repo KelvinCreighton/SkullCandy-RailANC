@@ -191,3 +191,13 @@ with an old key. The cause is unknown (firmware, power loss, or a long touch on 
   had not been sent to it.
 - **INFERRED: they share the pairing key too.** With both reset, the phone asked to pair again and again while they were
   used one at a time. After the first join there were no more requests, for either earbud alone or both together.
+
+### Factory reset and updates in the official app (read from Skull-iQ 3.1.2, 2026-12-31)
+
+- **FROM-APP** Factory reset is key action `0x95`, sent as `05 5A 04 00 01 11 95 00` (command `1101` runs a key action).
+  Actions share one numbering with the touch controls: `0x94`, which we write for triple tap, is the ANC / Stay-Aware
+  switch. **RailANC never sends `1101` or action `0x95`. Never send it, not even as a test: it wipes the earbuds.**
+- The app sends it only from its own factory-reset dialog, as far as its code shows.
+- Updates: the app asks Bragi's server (the maker of the app) for a version, and offers an update whenever its release
+  differs from the earbuds'. So "no update offered" most likely means the newest release is installed. The server
+  answers only with the app's own access key, which we don't use.

@@ -45,6 +45,10 @@ railanc buttons left single=volume_down double=play_pause hold=track_back
    `railanc apply --force` rewrites a custom EQ on both.
 4. If the earbuds need pairing again, run `railanc pairing` once they are back and share the report it writes.
    After pairing, keep **both** earbuds out and connected for about 10 seconds, so that they share the pairing.
+5. To find out what a reset changes: with both earbuds out and connected, run `railanc memory --label healthy` once
+   (the first run takes half an hour or more, later ones about a minute), and `railanc memory --label "after a reset"`
+   when it has happened again. It only reads. Share `memory-report.txt`, never the snapshots themselves: they may
+   hold pairing keys.
 
 To have it happen by itself whenever the earbuds connect:
 

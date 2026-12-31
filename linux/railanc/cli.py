@@ -17,7 +17,7 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     tomllib = None
 
-from . import __version__, btsnoop, pairing, profile, race
+from . import __version__, btsnoop, memory, pairing, profile, race
 from .device import (BUTTON_ACTIONS, BUTTON_GESTURES, BUTTON_SIDES, EQ_BANDS_HZ, EQ_PRESETS, CustomEq, RailAnc,
                      RailError, button_names)
 from .transport import BtError, RaceSession, find_rail, is_connected, paired_devices, pick_race_channel, sdp_services
@@ -206,6 +206,53 @@ def cmd_pairing(args) -> int:
     f = STATE_DIR / "pairing-report.txt"
     f.write_text(hide_addresses("\n".join(out), salt) + "\n")
     print(f"\nFull report: {f}")
+    return 0
+
+
+def own_addresses() -> list[bytes]:
+    """This computer's Bluetooth addresses."""
+    try:
+        r = subprocess.run(["bluetoothctl", "list"], capture_output=True, text=True, timeout=10)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return []
+    return [bytes.fromhex(a.replace(":", "")) for a in re.findall(r"^Controller ((?:[0-9A-F]{2}:){5}[0-9A-F]{2})", r.stdout, re.M)]
+
+
+def cmd_memory(args) -> int:
+    """Read the earbuds' whole memory, keep it, and report what changed since last time. Only reads."""
+    folder = STATE_DIR / "memory"
+    index = memory.Index(folder / "entries.json") if args.rescan else memory.Index.load(folder / "entries.json")
+    sess, _ = open_session(args)
+    with sess:
+        rail = make_rail(sess)
+        both = rail.read_partner() is not None
+        if not both:
+            print("Only one earbud is in use. Take both out for a full picture; going on with this one.")
+        sess._note("memory snapshot: its frames are not written down, they may hold pairing secrets")
+        sess.quiet = True
+        if not index.complete:
+            print("Looking for all memory entries. The first time takes about half an hour, maybe an hour. Keep the earbuds\n"
+                  "out of the case and connected. Ctrl+C stops it; the same command goes on from there.", flush=True)
+            began, first = time.monotonic(), index.next
+
+            def progress(key: int, found: int) -> None:
+                left = (time.monotonic() - began) / (key - first) * (memory.LAST_KEY + 1 - key)
+                print(f"\r  {key * 100 // (memory.LAST_KEY + 1):3}%, {found} entries found, about {left / 60:.0f} min left   ",
+                      end="", flush=True)
+
+            try:
+                memory.search(rail, index, progress)
+            finally:
+                print()
+        print(f"Reading {len(index.keys)} entries of {'both earbuds' if both else 'this earbud'}...", flush=True)
+        snap = memory.take(rail, index.keys, time.strftime("%Y-%m-%d %H:%M:%S"), args.label)
+    memory.write_private(folder / f"snapshot-{time.strftime('%Y%m%d-%H%M%S')}.json", snap)
+    snaps = [json.loads(f.read_text()) for f in sorted(folder.glob("snapshot-*.json"))[-2:]]
+    lines = [f"railanc {__version__} memory report"] + memory.report(snaps, pairing_salt(), own_addresses())
+    f = STATE_DIR / "memory-report.txt"
+    f.write_text(hide_addresses("\n".join(lines), pairing_salt()) + "\n")
+    print("\n".join(x for x in lines[1:] if x.startswith(("snapshot", "connected earbud:", "other earbud:", "=="))))
+    print(f"\nReport to share: {f}\nThe full snapshots in {folder} may hold pairing keys: don't share those.")
     return 0
 
 
@@ -687,6 +734,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("pairing", help="find out why the earbuds need pairing again: what each side remembers, and a report to share"
                    ).set_defaults(fn=cmd_pairing)
+
+    m = sub.add_parser("memory", help="save everything in the earbuds' memory and report what changed since last time (only reads)")
+    m.add_argument("--label", default="", help="a note to remember this one by, such as 'after a reset'")
+    m.add_argument("--rescan", action="store_true", help="search for all entries again")
+    m.set_defaults(fn=cmd_memory)
 
     r = sub.add_parser("restore", help="put back an EQ backup taken before a custom EQ write")
     r.add_argument("backup")

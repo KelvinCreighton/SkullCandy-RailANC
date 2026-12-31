@@ -227,6 +227,7 @@ class RaceSession:
         self.indications: list[race.Packet] = []
         self.sock: socket.socket | None = None
         self.t0 = time.monotonic()
+        self.quiet = False  # True: frames aren't written down (they may hold pairing secrets)
 
     def __enter__(self):
         if self.sock is None:
@@ -280,7 +281,8 @@ class RaceSession:
 
     def send(self, p: race.Packet) -> None:
         assert self.sock
-        self._note(f"TX {p.describe()}")
+        if not self.quiet:
+            self._note(f"TX {p.describe()}")
         data = p.bytes()
         view = memoryview(data)
         while view:
@@ -304,7 +306,8 @@ class RaceSession:
         if not data:
             raise BtError("the earbuds closed the connection")
         for p in self.parser.feed(data):
-            self._note(f"RX {p.describe()}")
+            if not self.quiet:
+                self._note(f"RX {p.describe()}")
             self.pending.append(p)
 
     def wait_for(self, match, timeout: float = 3.0) -> race.Packet | None:
